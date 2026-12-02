@@ -2,15 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
+import { listPeople } from '../api/people';
 import { ApiError } from '../api/client';
 import { TripPage } from './TripPage';
 
-// The trip API is mocked, so no real network is used. The gate's fetch is stubbed too.
+// The trip and people APIs are mocked, so no real network is used. The gate's fetch is stubbed too.
 vi.mock('../api/trips', () => ({
   getTrip: vi.fn(),
 }));
 
+vi.mock('../api/people', () => ({
+  listPeople: vi.fn(),
+  addPerson: vi.fn(),
+  removePerson: vi.fn(),
+}));
+
 const getTripMock = vi.mocked(getTrip);
+const listPeopleMock = vi.mocked(listPeople);
 
 // Noon UTC keeps the expected day the same in every common viewer zone.
 const TRIP: Trip = { id: 5, name: 'Lisbon', createdAt: '2026-11-15T12:00:00Z' };
@@ -44,6 +52,9 @@ describe('F2 trip page shell and not-found state', () => {
     fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
     vi.stubGlobal('fetch', fetchMock);
     getTripMock.mockReset();
+    // The People section loads an empty list by default, so found-trip tests render it without a network call.
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -83,7 +94,7 @@ describe('F2 trip page shell and not-found state', () => {
 
     renderTripPage();
 
-    expect(await screen.findByText('People, expenses and balances will appear here.')).toBeTruthy();
+    expect(await screen.findByText('Expenses and balances will appear here.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete trip' })).toBeTruthy();
     const back = screen.getByRole('link', { name: 'Back to trips' });
     expect(back.getAttribute('href')).toBe('/trips');
@@ -109,7 +120,8 @@ describe('F2 trip page shell and not-found state', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByText('Lisbon')).toBeNull();
     expect(screen.queryByText(/Created/)).toBeNull();
-    expect(screen.queryByText('People, expenses and balances will appear here.')).toBeNull();
+    expect(screen.queryByText('Expenses and balances will appear here.')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
   });
 
@@ -151,5 +163,42 @@ describe('F2 trip page shell and not-found state', () => {
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(onSessionChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('F3 trip page people section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('F3.AC13 a found trip shows the People section and the expense and balance placeholder text', async () => {
+    getTripMock.mockResolvedValue(TRIP);
+
+    renderTripPage();
+
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
+    expect(listPeopleMock).toHaveBeenCalledWith(5);
+    expect(screen.getByText('Expenses and balances will appear here.')).toBeTruthy();
+  });
+
+  it('F3.AC13 a found trip does not show the old placeholder sentence', async () => {
+    getTripMock.mockResolvedValue(TRIP);
+
+    renderTripPage();
+
+    await screen.findByRole('heading', { name: 'People' });
+    expect(screen.queryByText(/People, expenses and balances will appear here/)).toBeNull();
   });
 });
