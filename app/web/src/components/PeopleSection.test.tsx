@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { addPerson, listPeople } from '../api/people';
+import { addPerson, listPeople, removePerson } from '../api/people';
 import { ApiError } from '../api/client';
 import { PeopleSection } from './PeopleSection';
 
@@ -14,6 +14,7 @@ vi.mock('../api/people', () => ({
 
 const listPeopleMock = vi.mocked(listPeople);
 const addPersonMock = vi.mocked(addPerson);
+const removePersonMock = vi.mocked(removePerson);
 
 const TRIP_ID = 7;
 
@@ -37,6 +38,7 @@ describe('F3 People section', () => {
   beforeEach(() => {
     listPeopleMock.mockReset();
     addPersonMock.mockReset();
+    removePersonMock.mockReset();
   });
 
   afterEach(() => {
@@ -180,6 +182,47 @@ describe('F3 People section', () => {
     renderSection();
 
     expect(await screen.findByRole('button', { name: 'Remove Ann' })).toBeTruthy();
+  });
+
+  it('F3.AC7 after a confirmed remove the notice "Sam removed from the trip." shows and the row is gone', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([
+      { id: 1, name: 'Ann' },
+      { id: 2, name: 'Sam' },
+    ]);
+    removePersonMock.mockResolvedValue('removed');
+    renderSection();
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove Sam?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    const notice = await screen.findByRole('status');
+    expect(notice.textContent).toBe('Sam removed from the trip.');
+    expect(removePersonMock).toHaveBeenCalledWith(TRIP_ID, 2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(namesInList()).toEqual(['Ann']);
+  });
+
+  it('F3.AC7 a failed remove shows "Couldn\'t remove Sam. Please try again." in the dialog and keeps Sam listed', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([
+      { id: 1, name: 'Ann' },
+      { id: 2, name: 'Sam' },
+    ]);
+    removePersonMock.mockRejectedValue(new ApiError(500, 'Something went wrong. Please try again.', null, null));
+    renderSection();
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove Sam?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe("Couldn't remove Sam. Please try again.");
+    expect(screen.getByRole('dialog', { name: 'Remove Sam?' })).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(namesInList()).toEqual(['Ann', 'Sam']);
   });
 
   it('F3.AC5 shows "Loading people…" while the list loads', () => {

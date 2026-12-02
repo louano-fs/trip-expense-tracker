@@ -2,11 +2,17 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { addPerson, listPeople, type Person } from '../api/people';
 import { copy } from '../copy';
 import { checkPersonName } from '../people/personName';
+import { RemovePersonDialog } from './RemovePersonDialog';
 
 type ListState =
   | { kind: 'loading' }
   | { kind: 'loaded'; people: Person[] }
   | { kind: 'failed' };
+
+// Notices after a remove (F3.R5, F3 States & errors). Added in F3.T7 (new copy, for review).
+// copy.ts is outside this task's file list, so the strings are kept here.
+const removedNotice = (name: string) => `${name} removed from the trip.`;
+const goneNotice = (name: string) => `${name} is no longer on this trip.`;
 
 export interface PeopleSectionProps {
   /** The trip whose people are shown and added to. */
@@ -27,6 +33,12 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The person whose remove dialog is open, or null when no dialog is open.
+  const [removing, setRemoving] = useState<Person | null>(null);
+  // The status notice after a remove ("removed" or "no longer on this trip").
+  const [notice, setNotice] = useState<string | null>(null);
+  // The Remove button of each row, so focus can return to it when the dialog closes (F3 accessibility).
+  const removeButtons = useRef<Map<number, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
     let active = true;
@@ -60,6 +72,36 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
   useEffect(() => {
     if (isEmpty) inputRef.current?.focus();
   }, [isEmpty]);
+
+  function openRemove(person: Person) {
+    setNotice(null);
+    setRemoving(person);
+  }
+
+  // Closing without removing returns focus to that person's Remove button (F3 accessibility).
+  function closeRemove() {
+    const person = removing;
+    setRemoving(null);
+    if (person !== null) removeButtons.current.get(person.id)?.focus();
+  }
+
+  // F3.AC7: the dialog closes, the person leaves the list, and the notice names them.
+  function handleRemoved(person: Person) {
+    setRemoving(null);
+    setState((current) =>
+      current.kind === 'loaded'
+        ? { kind: 'loaded', people: current.people.filter((p) => p.id !== person.id) }
+        : current,
+    );
+    setNotice(removedNotice(person.name));
+  }
+
+  // F3 States & errors: the person is already gone, so the dialog closes, the list refreshes and the notice says so.
+  function handleNotFound(person: Person) {
+    setRemoving(null);
+    setNotice(goneNotice(person.name));
+    setAttempt((n) => n + 1);
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -105,6 +147,7 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
   return (
     <section>
       <h2>{copy.peopleHeading}</h2>
+      {notice !== null && <p role="status">{notice}</p>}
       {state.kind === 'loading' && <p>{copy.peopleLoading}</p>}
       {state.kind === 'failed' && (
         <>
@@ -142,13 +185,30 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
               {state.people.map((person) => (
                 <li key={person.id}>
                   <span>{person.name}</span>{' '}
-                  {/* The dialog that confirms removal is added in F3.T7. */}
-                  <button type="button" aria-label={copy.removePersonLabel(person.name)}>
+                  <button
+                    type="button"
+                    aria-label={copy.removePersonLabel(person.name)}
+                    onClick={() => openRemove(person)}
+                    ref={(element) => {
+                      if (element) removeButtons.current.set(person.id, element);
+                      else removeButtons.current.delete(person.id);
+                    }}
+                  >
                     {copy.remove}
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {removing !== null && (
+            <RemovePersonDialog
+              tripId={tripId}
+              personId={removing.id}
+              personName={removing.name}
+              onCancel={closeRemove}
+              onRemoved={() => handleRemoved(removing)}
+              onNotFound={() => handleNotFound(removing)}
+            />
           )}
         </>
       )}
