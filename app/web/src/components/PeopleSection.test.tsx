@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { addPerson, listPeople } from '../api/people';
+import { ApiError } from '../api/client';
+import { PeopleSection } from './PeopleSection';
+
+// The people API is mocked, so no real network is used.
+vi.mock('../api/people', () => ({
+  listPeople: vi.fn(),
+  addPerson: vi.fn(),
+  removePerson: vi.fn(),
+}));
+
+const listPeopleMock = vi.mocked(listPeople);
+const addPersonMock = vi.mocked(addPerson);
+
+const TRIP_ID = 7;
+
+function nameField() {
+  return screen.getByLabelText('Name') as HTMLInputElement;
+}
+
+// The names shown in the list, in the order they are rendered.
+function namesInList(): string[] {
+  const list = screen.getByRole('list');
+  return within(list)
+    .getAllByRole('listitem')
+    .map((item) => item.querySelector('span')?.textContent ?? '');
+}
+
+function renderSection() {
+  render(<PeopleSection tripId={TRIP_ID} />);
+}
+
+describe('F3 People section', () => {
+  beforeEach(() => {
+    listPeopleMock.mockReset();
+    addPersonMock.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('F3.AC1 a valid name calls addPerson and shows the new name at the end of the list', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Ann' }]);
+    addPersonMock.mockResolvedValue({ ok: true, person: { id: 2, name: 'Sam' } });
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'Sam');
+    await user.click(screen.getByRole('button', { name: 'Add person' }));
+
+    expect(addPersonMock).toHaveBeenCalledWith(TRIP_ID, 'Sam');
+    expect(await screen.findByText('Sam')).toBeTruthy();
+    expect(namesInList()).toEqual(['Ann', 'Sam']);
+    expect(nameField().value).toBe('');
+  });
+
+  it('F3.AC1 pressing Enter in the name field submits the form', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockResolvedValue({ ok: true, person: { id: 3, name: 'Lee' } });
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'Lee{Enter}');
+
+    expect(addPersonMock).toHaveBeenCalledWith(TRIP_ID, 'Lee');
+    expect(await screen.findByText('Lee')).toBeTruthy();
+  });
+
+  it('F3.AC1 a double click sends one request and the button is disabled with a busy label while adding', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockReturnValue(new Promise(() => undefined));
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'Sam');
+    await user.dblClick(screen.getByRole('button', { name: 'Add person' }));
+
+    const busy = await screen.findByRole('button', { name: 'Adding person...' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(addPersonMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('F3.AC2 a blank name shows "Enter a name." linked to the field, calls nothing, and keeps focus on the field', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Ann' }]);
+    renderSection();
+
+    await user.click(await screen.findByRole('button', { name: 'Add person' }));
+
+    const error = await screen.findByText('Enter a name.');
+    expect(addPersonMock).not.toHaveBeenCalled();
+    expect(nameField().getAttribute('aria-describedby')).toBe(error.id);
+    expect(document.activeElement).toBe(nameField());
+  });
+
+  it('F3.AC2 a name of only spaces shows "Enter a name." and calls nothing', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), '     {Enter}');
+
+    expect(await screen.findByText('Enter a name.')).toBeTruthy();
+    expect(addPersonMock).not.toHaveBeenCalled();
+  });
+
+  it('F3.AC2 the name "  Sam  " is sent trimmed as Sam', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockResolvedValue({ ok: true, person: { id: 4, name: 'Sam' } });
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), '  Sam  {Enter}');
+
+    expect(addPersonMock).toHaveBeenCalledWith(TRIP_ID, 'Sam');
+  });
+
+  it('F3.AC3 101 characters shows "Name must be 100 characters or fewer." and calls nothing', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'a'.repeat(101));
+    await user.click(screen.getByRole('button', { name: 'Add person' }));
+
+    expect(await screen.findByText('Name must be 100 characters or fewer.')).toBeTruthy();
+    expect(addPersonMock).not.toHaveBeenCalled();
+  });
+
+  it('F3.AC3 exactly 100 characters is sent to addPerson', async () => {
+    const user = userEvent.setup();
+    const name = 'a'.repeat(100);
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockResolvedValue({ ok: true, person: { id: 5, name } });
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), `${name}{Enter}`);
+
+    expect(addPersonMock).toHaveBeenCalledWith(TRIP_ID, name);
+  });
+
+  it('F3.AC4 a duplicate name shows the server message under the field and keeps the typed name', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Sam' }]);
+    addPersonMock.mockResolvedValue({
+      ok: false,
+      field: 'name',
+      message: 'Someone with this name is already on this trip.',
+    });
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'sam{Enter}');
+
+    const error = await screen.findByText('Someone with this name is already on this trip.');
+    expect(nameField().getAttribute('aria-describedby')).toBe(error.id);
+    expect(nameField().value).toBe('sam');
+    expect(document.activeElement).toBe(nameField());
+    expect(namesInList()).toEqual(['Sam']);
+  });
+
+  it('F3.AC5 three people are listed in the order returned', async () => {
+    listPeopleMock.mockResolvedValue([
+      { id: 3, name: 'Zed' },
+      { id: 1, name: 'Ann' },
+      { id: 2, name: 'Mo' },
+    ]);
+    renderSection();
+
+    await screen.findByRole('list');
+
+    expect(namesInList()).toEqual(['Zed', 'Ann', 'Mo']);
+  });
+
+  it('F3.AC5 each row has a Remove button labelled with the person name', async () => {
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Ann' }]);
+    renderSection();
+
+    expect(await screen.findByRole('button', { name: 'Remove Ann' })).toBeTruthy();
+  });
+
+  it('F3.AC5 shows "Loading people…" while the list loads', () => {
+    listPeopleMock.mockReturnValue(new Promise(() => undefined));
+    renderSection();
+
+    expect(screen.getByText('Loading people…')).toBeTruthy();
+  });
+
+  it('F3.AC5 a failed load shows "Couldn\'t load people." with a Try again button that reloads the list', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockRejectedValueOnce(new ApiError(500, 'Something went wrong. Please try again.', null, null));
+    listPeopleMock.mockResolvedValueOnce([{ id: 1, name: 'Ann' }]);
+    renderSection();
+
+    expect(await screen.findByText("Couldn't load people.")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Ann')).toBeTruthy();
+    expect(listPeopleMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('F3.AC6 an empty list shows the empty state and moves focus to the name field', async () => {
+    listPeopleMock.mockResolvedValue([]);
+    renderSection();
+
+    expect(await screen.findByText('No people yet. Add the people on this trip to start splitting costs.')).toBeTruthy();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(nameField()).toBeTruthy();
+    expect(document.activeElement).toBe(nameField());
+  });
+
+  it('F3.AC6 the People heading is shown with the name field and Add person button', async () => {
+    listPeopleMock.mockResolvedValue([]);
+    renderSection();
+
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add person' })).toBeTruthy();
+  });
+
+  it('F3.AC2 a network error shows the generic message and keeps the typed name', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockRejectedValue(new TypeError('network down'));
+    renderSection();
+
+    await user.type(await screen.findByLabelText('Name'), 'Sam{Enter}');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Something went wrong. Please try again.');
+    expect(nameField().value).toBe('Sam');
+    expect((screen.getByRole('button', { name: 'Add person' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
