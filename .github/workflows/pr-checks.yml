@@ -1,0 +1,93 @@
+name: PR checks
+
+on:
+  push:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Unit tests (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    defaults:
+      run:
+        working-directory: app/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run unit tests
+        run: npm test
+
+  review:
+    name: Claude PR review
+    # Runs only when a PR into a week-* branch is opened or reopened (not on synchronize,
+    # not on ready_for_review). Fork PRs are skipped because they have no access to secrets.
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event.action == 'opened' || github.event.action == 'reopened') &&
+      startsWith(github.base_ref, 'week-') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+
+      - name: Save PR diff and info
+        run: |
+          gh pr diff "$PR_NUMBER" > pr.diff
+          gh pr view "$PR_NUMBER" > pr-info.md
+
+      - name: Run Claude review (Haiku, file tools only)
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: "/review-pr Review the pull request described by pr.diff and pr-info.md in the working directory and write review.md."
+          claude_args: "--model claude-haiku-5-5 --allowedTools Read,Grep,Glob,Write --max-turns 30"
+
+      - name: Post review.md to the PR
+        if: hashFiles('review.md') != ''
+        run: gh pr comment "$PR_NUMBER" --body-file review.md
+
+      - name: Fail unless the verdict is OK
+        run: |
+          if [ ! -f review.md ]; then
+            echo "::error::review.md was not written"
+            exit 1
+          fi
+          sed -i 's/\r$//' review.md
+          ok=$(grep -cxF '## Verdict: OK' review.md || true)
+          not_ok=$(grep -cxF '## Verdict: NOT OK' review.md || true)
+          if [ "$not_ok" -ge 1 ]; then
+            echo "::error::Verdict is NOT OK. See the review comment on the PR."
+            exit 1
+          fi
+          if [ "$ok" -eq 1 ]; then
+            echo "Verdict: OK"
+            exit 0
+          fi
+          echo "::error::review.md has no verdict line"
+          exit 1
