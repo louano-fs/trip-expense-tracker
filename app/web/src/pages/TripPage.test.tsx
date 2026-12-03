@@ -1,16 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
+import { addPerson, listPeople, type Person } from '../api/people';
+import { listExpenses } from '../api/expenses';
 import { ApiError } from '../api/client';
 import { TripPage } from './TripPage';
 
-// The trip API is mocked, so no real network is used. The gate's fetch is stubbed too.
+// The trip, people and expense APIs are mocked, so no real network is used. The gate's fetch is stubbed too.
 vi.mock('../api/trips', () => ({
   getTrip: vi.fn(),
 }));
 
+vi.mock('../api/people', () => ({
+  listPeople: vi.fn(),
+  addPerson: vi.fn(),
+  removePerson: vi.fn(),
+}));
+
+vi.mock('../api/expenses', () => ({
+  listExpenses: vi.fn(),
+  addExpense: vi.fn(),
+  deleteExpense: vi.fn(),
+}));
+
 const getTripMock = vi.mocked(getTrip);
+const listPeopleMock = vi.mocked(listPeople);
+const addPersonMock = vi.mocked(addPerson);
+const listExpensesMock = vi.mocked(listExpenses);
 
 // Noon UTC keeps the expected day the same in every common viewer zone.
 const TRIP: Trip = { id: 5, name: 'Lisbon', createdAt: '2026-11-15T12:00:00Z' };
@@ -44,6 +62,12 @@ describe('F2 trip page shell and not-found state', () => {
     fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
     vi.stubGlobal('fetch', fetchMock);
     getTripMock.mockReset();
+    // The People section loads an empty list by default, so found-trip tests render it without a network call.
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([]);
+    // The Expenses section loads an empty list by default, for the same reason.
+    listExpensesMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -83,7 +107,7 @@ describe('F2 trip page shell and not-found state', () => {
 
     renderTripPage();
 
-    expect(await screen.findByText('People, expenses and balances will appear here.')).toBeTruthy();
+    expect(await screen.findByText('Balances will appear here.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete trip' })).toBeTruthy();
     const back = screen.getByRole('link', { name: 'Back to trips' });
     expect(back.getAttribute('href')).toBe('/trips');
@@ -109,7 +133,8 @@ describe('F2 trip page shell and not-found state', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByText('Lisbon')).toBeNull();
     expect(screen.queryByText(/Created/)).toBeNull();
-    expect(screen.queryByText('People, expenses and balances will appear here.')).toBeNull();
+    expect(screen.queryByText('Expenses and balances will appear here.')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
   });
 
@@ -151,5 +176,135 @@ describe('F2 trip page shell and not-found state', () => {
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(onSessionChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('F2 trip page reacts to the people section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    getTripMock.mockResolvedValue(TRIP);
+    listPeopleMock.mockReset();
+    listExpensesMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('F2.AC9 a 401 from the people list redirects to Log in and tells the app the session ended', async () => {
+    const onSessionChange = vi.fn();
+    listPeopleMock.mockRejectedValue(new ApiError(401, 'Unauthorized', null, null));
+
+    renderTripPage(onSessionChange);
+
+    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(onSessionChange).toHaveBeenCalledWith(false);
+  });
+
+  it('F2.AC12 a 404 from the people list shows the trip not-found state, not the trip', async () => {
+    listPeopleMock.mockRejectedValue(new ApiError(404, 'Not found', null, null));
+
+    renderTripPage();
+
+    expect(await screen.findByRole('heading', { name: 'Trip not found' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+});
+
+describe('F3 trip page people section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([]);
+    listExpensesMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('F3.AC13 a found trip shows the People section and the balance placeholder text', async () => {
+    getTripMock.mockResolvedValue(TRIP);
+
+    renderTripPage();
+
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
+    await waitFor(() => expect(listPeopleMock).toHaveBeenCalledWith(5));
+    expect(screen.getByText('Balances will appear here.')).toBeTruthy();
+  });
+
+  it('F3.AC13 a found trip does not show the old placeholder sentence', async () => {
+    getTripMock.mockResolvedValue(TRIP);
+
+    renderTripPage();
+
+    await screen.findByRole('heading', { name: 'People' });
+    expect(screen.queryByText(/People, expenses and balances will appear here/)).toBeNull();
+  });
+});
+
+describe('F4 trip page expenses section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    getTripMock.mockResolvedValue(TRIP);
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockReset();
+    listExpensesMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('F4.AC18 a found trip shows the Expenses section and the balance placeholder, not the old sentence', async () => {
+    renderTripPage();
+
+    expect(await screen.findByRole('heading', { name: 'Expenses' })).toBeTruthy();
+    expect(screen.getByText('Balances will appear here.')).toBeTruthy();
+    expect(screen.queryByText('Expenses and balances will appear here.')).toBeNull();
+  });
+
+  it('F4.AC9 a trip with no people shows the no-people message, and after a person is added through People the expense form shows without a refresh', async () => {
+    const user = userEvent.setup();
+    // The fake people list changes when a person is added, as the server's would. Both sections read it.
+    let people: Person[] = [];
+    listPeopleMock.mockImplementation(async () => people);
+    addPersonMock.mockImplementation(async (_tripId: number, name: string) => {
+      const person: Person = { id: 9, name };
+      people = [...people, person];
+      return { ok: true as const, person };
+    });
+    renderTripPage();
+
+    expect(await screen.findByText('Add people to this trip before recording an expense.')).toBeTruthy();
+    expect(screen.queryByLabelText('Description')).toBeNull();
+
+    await user.type(await screen.findByLabelText('Name'), 'Sam{Enter}');
+
+    expect(await screen.findByLabelText('Description')).toBeTruthy();
+    expect(screen.queryByText('Add people to this trip before recording an expense.')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Sam' })).toBeTruthy();
+    expect(getTripMock).toHaveBeenCalledTimes(1);
   });
 });
