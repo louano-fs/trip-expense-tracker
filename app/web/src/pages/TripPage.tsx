@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
 import { ApiError } from '../api/client';
 import { DeleteTripDialog } from '../components/DeleteTripDialog';
+import { ExpensesSection } from '../components/ExpensesSection';
 import { PeopleSection } from '../components/PeopleSection';
 import { RequireSession } from '../components/RequireSession';
 import { copy } from '../copy';
@@ -11,8 +12,8 @@ import { formatCreatedDate } from '../format/date';
 // Copy for the trip page (F2.R7, F2.R12). Added in F2.T8 (new copy, for review). Wording from F2-trips.md.
 const tripCopy = {
   loading: 'Loading trip…',
-  // F3.R10: the people part is now the People section; only the expense and balance text stays.
-  placeholder: 'Expenses and balances will appear here.',
+  // F4.R15: the expense part is now the Expenses section; only the balance text stays.
+  placeholder: 'Balances will appear here.',
   deleteTrip: 'Delete trip',
   backToTrips: 'Back to trips',
   notFoundHeading: 'Trip not found',
@@ -59,6 +60,8 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
   const navigate = useNavigate();
   const [state, setState] = useState<TripState>({ kind: 'loading' });
   const [confirming, setConfirming] = useState(false);
+  // Goes up when the People section adds or removes a person, so the Expenses section reloads its people (F4.R5).
+  const [peopleVersion, setPeopleVersion] = useState(0);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   // Set when the dialog closes without deleting, so focus returns to "Delete trip" (accessibility).
   const returnFocusRef = useRef(false);
@@ -118,6 +121,10 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     setState({ kind: 'not-found' });
   }
 
+  function peopleChanged() {
+    setPeopleVersion((version) => version + 1);
+  }
+
   if (state.kind === 'ended') {
     return <Navigate to="/login" replace />;
   }
@@ -152,7 +159,20 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     <section>
       <h1>{trip.name}</h1>
       <p>{copy.tripCreated(formatCreatedDate(trip.createdAt))}</p>
-      <PeopleSection tripId={trip.id} onSessionEnded={endSession} onTripGone={tripGone} />
+      <div id="people">
+        <PeopleSection
+          tripId={trip.id}
+          onSessionEnded={endSession}
+          onTripGone={tripGone}
+          onPeopleChanged={peopleChanged}
+        />
+      </div>
+      <ExpensesSection
+        tripId={trip.id}
+        peopleVersion={peopleVersion}
+        onSessionEnded={endSession}
+        onTripGone={tripGone}
+      />
       <p>{tripCopy.placeholder}</p>
       <button ref={deleteButtonRef} type="button" onClick={() => setConfirming(true)}>
         {tripCopy.deleteTrip}

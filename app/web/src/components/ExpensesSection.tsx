@@ -34,9 +34,23 @@ function formFieldFor(field: ExpenseField): FormField {
   }
 }
 
+// After the people list changes: the sharers keep their choice, a new person is checked, and a person
+// who left is dropped (F4.R5). Pure, so the rule can be read on its own.
+function sharersAfterPeople(previousIds: number[], nextIds: number[], sharerIds: number[]): number[] {
+  const added = nextIds.filter((id) => !previousIds.includes(id));
+  return [...sharerIds.filter((id) => nextIds.includes(id)), ...added];
+}
+
+// A payer who is no longer on the trip is cleared, so no one is chosen (F4.R5).
+function payerAfterPeople(nextIds: number[], payerId: string): string {
+  return payerId !== '' && nextIds.includes(Number(payerId)) ? payerId : '';
+}
+
 export interface ExpensesSectionProps {
   /** The trip whose expenses are shown and added to. */
   tripId: number;
+  /** Changes when the People section adds or removes a person. A change reloads only the people list (F4.R5, F4.R8). */
+  peopleVersion?: number;
   /** Called when a request gets 401: the session ended, so the parent goes to Log in (F1.R9). */
   onSessionEnded?: () => void;
   /** Called when a request gets 404 for the trip: the trip is gone, so the parent shows the not-found state. */
@@ -47,9 +61,13 @@ export interface ExpensesSectionProps {
 // server returns them, newest first. The add form checks each field for instant feedback (F4.R2 to
 // F4.R5), and the server checks again. A guard ref stops a second request while one is running
 // (double click). Deleting goes through a confirmation dialog (F4.R10, F4.AC11, F4.AC13).
-export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: ExpensesSectionProps) {
+export function ExpensesSection({ tripId, peopleVersion = 0, onSessionEnded, onTripGone }: ExpensesSectionProps) {
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // The people version the section last loaded for. A different value means the People section changed.
+  const loadedPeopleVersion = useRef(peopleVersion);
+  // The person IDs the form was last built against, to tell new people from ones already known.
+  const knownPersonIds = useRef<number[]>([]);
   const retryRef = useRef<HTMLButtonElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
   const descriptionRef = useRef<HTMLInputElement>(null);
@@ -88,6 +106,7 @@ export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: Expenses
           setState({ kind: 'failed' });
           return;
         }
+        knownPersonIds.current = people.map((person) => person.id);
         setState({ kind: 'loaded', expenses, people });
       })
       .catch((error: unknown) => {
@@ -99,6 +118,43 @@ export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: Expenses
       active = false;
     };
   }, [tripId, attempt]);
+
+  // F4.R5, F4.R8: when the People section changes, reload only the people list. The expense list,
+  // the typed values and whether the form is open are kept.
+  useEffect(() => {
+    if (loadedPeopleVersion.current === peopleVersion) return;
+    loadedPeopleVersion.current = peopleVersion;
+    let active = true;
+    listPeople(tripId)
+      .then((people) => {
+        if (!active) return;
+        if (!Array.isArray(people)) {
+          setState({ kind: 'failed' });
+          return;
+        }
+        applyPeople(people);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (handleRequestError(error)) return;
+        setState({ kind: 'failed' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [peopleVersion, tripId]);
+
+  // Applies a new people list. New people are checked as sharers (F4.R5, F4.AC7). Removed people leave
+  // the sharers, and a removed payer is cleared. Going from no people to some opens the form (F4.R8).
+  function applyPeople(people: Person[]) {
+    const previousIds = knownPersonIds.current;
+    const nextIds = people.map((person) => person.id);
+    knownPersonIds.current = nextIds;
+    setState((current) => (current.kind === 'loaded' ? { ...current, people } : current));
+    setSharerIds((current) => sharersAfterPeople(previousIds, nextIds, current));
+    setPayerId((current) => payerAfterPeople(nextIds, current));
+    if (previousIds.length === 0 && nextIds.length > 0) setFormOpen(true);
+  }
 
   // A 401 ends the session and a 404 means the trip is gone. Both are handled by the parent.
   // Returns true when the error was one of those two.

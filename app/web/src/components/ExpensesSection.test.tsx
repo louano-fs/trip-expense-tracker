@@ -495,3 +495,89 @@ describe('F4 Expenses section delete', () => {
     expect(listExpensesMock).toHaveBeenCalledTimes(2);
   });
 });
+
+// The People section changes the people through peopleVersion. Only the people list reloads (F4.R5, F4.R8).
+describe('F4 Expenses section follows the people list', () => {
+  beforeEach(() => {
+    listExpensesMock.mockReset();
+    addExpenseMock.mockReset();
+    listPeopleMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  function sharersGroup() {
+    return screen.getByRole('group', { name: 'Shared by' });
+  }
+
+  it('F4.AC9 with no people, a peopleVersion change with one person shows the form with that person checked and as a payer', async () => {
+    listPeopleMock.mockResolvedValueOnce([]).mockResolvedValueOnce([SAM]);
+    const { rerender } = render(<ExpensesSection tripId={TRIP_ID} peopleVersion={0} />);
+
+    expect(await screen.findByText('Add people to this trip before recording an expense.')).toBeTruthy();
+    expect(screen.queryByLabelText('Description')).toBeNull();
+
+    rerender(<ExpensesSection tripId={TRIP_ID} peopleVersion={1} />);
+
+    expect(await screen.findByLabelText('Description')).toBeTruthy();
+    expect((within(sharersGroup()).getByRole('checkbox', { name: 'Sam' }) as HTMLInputElement).checked).toBe(true);
+    expect(within(payerField()).getByRole('option', { name: 'Sam' })).toBeTruthy();
+    expect(screen.queryByText('Add people to this trip before recording an expense.')).toBeNull();
+    expect(listExpensesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('F4.R5 a removed person is gone from Paid by and the sharer checkboxes, and a removed payer is cleared', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValueOnce(THREE_PEOPLE).mockResolvedValueOnce([ALEX, JO]);
+    const { rerender } = render(<ExpensesSection tripId={TRIP_ID} peopleVersion={0} />);
+
+    await openForm(user);
+    await user.selectOptions(payerField(), '1');
+    expect(payerField().value).toBe('1');
+
+    rerender(<ExpensesSection tripId={TRIP_ID} peopleVersion={1} />);
+
+    await waitFor(() => expect(within(sharersGroup()).queryByRole('checkbox', { name: 'Sam' })).toBeNull());
+    expect(within(payerField()).queryByRole('option', { name: 'Sam' })).toBeNull();
+    expect(within(sharersGroup()).getByRole('checkbox', { name: 'Alex' })).toBeTruthy();
+    expect(payerField().value).toBe('');
+  });
+
+  it('F4.R5 a removed person who is not the payer leaves the chosen payer in place', async () => {
+    const user = userEvent.setup();
+    listPeopleMock.mockResolvedValueOnce(THREE_PEOPLE).mockResolvedValueOnce([SAM, ALEX]);
+    const { rerender } = render(<ExpensesSection tripId={TRIP_ID} peopleVersion={0} />);
+
+    await openForm(user);
+    await user.selectOptions(payerField(), '1');
+
+    rerender(<ExpensesSection tripId={TRIP_ID} peopleVersion={1} />);
+
+    await waitFor(() => expect(within(sharersGroup()).queryByRole('checkbox', { name: 'Jo' })).toBeNull());
+    expect(payerField().value).toBe('1');
+  });
+
+  it('F4.R5 typed description and amount remain after a peopleVersion change, a new person is checked, and listExpenses is called once', async () => {
+    const user = userEvent.setup();
+    const LEE: Person = { id: 4, name: 'Lee' };
+    listPeopleMock.mockResolvedValueOnce(THREE_PEOPLE).mockResolvedValueOnce([...THREE_PEOPLE, LEE]);
+    const { rerender } = render(<ExpensesSection tripId={TRIP_ID} peopleVersion={0} />);
+
+    await openForm(user);
+    await user.type(descriptionField(), 'Dinner');
+    await user.type(amountField(), '12.50');
+
+    rerender(<ExpensesSection tripId={TRIP_ID} peopleVersion={1} />);
+
+    await waitFor(() =>
+      expect((within(sharersGroup()).getByRole('checkbox', { name: 'Lee' }) as HTMLInputElement).checked).toBe(true),
+    );
+    expect(descriptionField().value).toBe('Dinner');
+    expect(amountField().value).toBe('12.50');
+    expect(listExpensesMock).toHaveBeenCalledTimes(1);
+    expect(listPeopleMock).toHaveBeenCalledTimes(2);
+  });
+});

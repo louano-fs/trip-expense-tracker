@@ -22,18 +22,27 @@ export interface PeopleSectionProps {
   onSessionEnded?: () => void;
   /** Called when a people request gets 404 for the trip: the trip is gone, so the parent shows the F2 not-found state (F3 States). */
   onTripGone?: () => void;
+  /** Called after a person is added or removed, and when the list reloads after its first load (F4.R5, F4.R8). */
+  onPeopleChanged?: () => void;
 }
 
 // People section of the trip page (F3.R1 to F3.R4). The list shows people in the order the
 // server returns them (F3.R4), and the add form checks the name for instant feedback
 // (F3.R2). The server checks it again and its 409 for a duplicate shows under the field
 // (F3.R3). A guard ref stops a second request while one is running (double click).
-export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSectionProps) {
+export function PeopleSection({ tripId, onSessionEnded, onTripGone, onPeopleChanged }: PeopleSectionProps) {
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
+  // Set after the first successful load. A later load is a reload, so the parent is told (F4.R8).
+  const loadedOnce = useRef(false);
+  // The latest callback, read when a load finishes, so the load does not re-run when it changes.
+  const onPeopleChangedRef = useRef(onPeopleChanged);
+  useEffect(() => {
+    onPeopleChangedRef.current = onPeopleChanged;
+  });
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -47,6 +56,8 @@ export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSect
 
   useEffect(() => {
     let active = true;
+    // A load that starts after a successful one is a reload (F4.R8), so the parent is told when it finishes.
+    const isReload = loadedOnce.current;
     setState({ kind: 'loading' });
     listPeople(tripId)
       .then((people) => {
@@ -56,7 +67,9 @@ export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSect
           setState({ kind: 'failed' });
           return;
         }
+        loadedOnce.current = true;
         setState({ kind: 'loaded', people });
+        if (isReload) onPeopleChangedRef.current?.();
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -115,6 +128,7 @@ export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSect
         : current,
     );
     setNotice(removedNotice(person.name));
+    onPeopleChanged?.();
   }
 
   // F3 States & errors: the person is already gone, so the dialog closes, the list refreshes and the notice says so.
@@ -150,6 +164,7 @@ export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSect
             : current,
         );
         inputRef.current?.focus();
+        onPeopleChanged?.();
         return;
       }
       // F3.AC4: the server's message shows under the field, and the typed name is kept.
