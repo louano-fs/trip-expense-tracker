@@ -24,7 +24,7 @@ class FakePersonStore implements PersonStore {
     this.nextId = rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
   }
 
-  insertPerson(person: NewStoredPerson): number {
+  insertPerson(person: NewStoredPerson): number | undefined {
     this.insertCalls += 1;
     const clash = this.rows.some(
       (row) => row.tripId === person.tripId && personNameKey(row.name) === person.nameKey,
@@ -38,16 +38,17 @@ class FakePersonStore implements PersonStore {
     return id;
   }
 
-  listPeopleByTrip(tripId: number): StoredPerson[] {
+  // The fake keeps no owner per row; the owner is checked by the trip store in the service tests.
+  listPeopleByTrip(tripId: number, _ownerId: number): StoredPerson[] {
     return this.rows.filter((row) => row.tripId === tripId).map((row) => ({ ...row }));
   }
 
-  findPersonOnTrip(personId: number, tripId: number): StoredPerson | undefined {
+  findPersonOnTrip(personId: number, tripId: number, _ownerId: number): StoredPerson | undefined {
     const row = this.rows.find((r) => r.id === personId && r.tripId === tripId);
     return row === undefined ? undefined : { ...row };
   }
 
-  deletePerson(personId: number, tripId: number): boolean {
+  deletePerson(personId: number, tripId: number, _ownerId: number): boolean {
     this.deleteCalls.push({ id: personId, tripId, inTransaction: this.inTransaction });
     const before = this.rows.length;
     this.rows = this.rows.filter((row) => !(row.id === personId && row.tripId === tripId));
@@ -184,6 +185,42 @@ describe('F3.AC2 refusing a bad name (service part)', () => {
 });
 
 describe('F3.AC4 duplicate names on a trip', () => {
+  it('F3.AC9 returns not-found when the store writes no row because the owner does not have the trip', () => {
+    const store = new FakePersonStore();
+    store.insertPerson = () => undefined;
+    const tripStore = seededTrips();
+
+    const result = addPerson(
+      { ownerId: USER_A, tripId: TRIP_A, rawName: 'Sam' },
+      depsFor(store, tripStore),
+    );
+
+    expect(result).toEqual({ ok: false, reason: 'not-found' });
+  });
+
+  it('F3.AC9 passes the owner ID to the store on add, list, find and remove', () => {
+    const tripStore = seededTrips();
+    const seen: number[] = [];
+    const spy = new FakePersonStore();
+    spy.insertPerson = (person) => {
+      seen.push(person.ownerId);
+      return 99;
+    };
+    spy.listPeopleByTrip = (_tripId, ownerId) => {
+      seen.push(ownerId);
+      return [];
+    };
+    spy.findPersonOnTrip = (_personId, _tripId, ownerId) => {
+      seen.push(ownerId);
+      return undefined;
+    };
+    addPerson({ ownerId: USER_A, tripId: TRIP_A, rawName: 'Lee' }, depsFor(spy, tripStore));
+    listPeople({ ownerId: USER_A, tripId: TRIP_A }, depsFor(spy, tripStore));
+    removePerson({ ownerId: USER_A, tripId: TRIP_A, personId: 1 }, depsFor(spy, tripStore));
+
+    expect(seen).toEqual([USER_A, USER_A, USER_A]);
+  });
+
   it('F3.AC4 refuses sam when Sam is already on the trip, with 409 and the name field, and adds no person', () => {
     const store = new FakePersonStore();
     const tripStore = seededTrips();

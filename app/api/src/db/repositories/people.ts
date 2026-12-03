@@ -12,6 +12,8 @@ export class DuplicatePersonError extends Error {
 
 export interface NewPerson {
   tripId: number;
+  /** The trip's owner. The insert only happens when the trip belongs to this user (F3.AC9). */
+  ownerId: number;
   /** Already trimmed and checked (1 to 100 characters) by the caller. */
   name: string;
   /** Already trimmed and lowercased by the caller. Unique per trip (F3.R3). */
@@ -52,16 +54,18 @@ function isPersonNameUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * Inserts a person and returns the new ID. Throws DuplicatePersonError if the unique index on
+ * Inserts a person into a trip the owner has, and returns the new ID. The row is written only by
+ * INSERT ... SELECT from trips where the owner matches, so nothing is inserted for another user's
+ * trip; in that case this returns undefined. Throws DuplicatePersonError if the unique index on
  * (trip_id, name_key) rejects the row (F3.R3, F3.AC4).
  */
-export function insertPerson(db: Db, person: NewPerson): number {
+export function insertPerson(db: Db, person: NewPerson): number | undefined {
   try {
     const result = db.run(
-      'INSERT INTO people (trip_id, name, name_key, created_at) VALUES (?, ?, ?, ?)',
-      [person.tripId, person.name, person.nameKey, person.createdAt],
+      'INSERT INTO people (trip_id, name, name_key, created_at) SELECT id, ?, ?, ? FROM trips WHERE id = ? AND owner_id = ?',
+      [person.name, person.nameKey, person.createdAt, person.tripId, person.ownerId],
     );
-    return result.lastInsertRowid;
+    return result.changes > 0 ? result.lastInsertRowid : undefined;
   } catch (err) {
     if (isPersonNameUniqueViolation(err)) {
       throw new DuplicatePersonError();
@@ -70,27 +74,31 @@ export function insertPerson(db: Db, person: NewPerson): number {
   }
 }
 
-/** Lists the trip's people in the order they were added; ties are ordered by ID (F3.R4). */
-export function listPeopleByTrip(db: Db, tripId: number): PersonRecord[] {
+/**
+ * Lists the trip's people in the order they were added; ties are ordered by ID (F3.R4). Only
+ * returns people when the trip belongs to the owner (F3.R11, F3.AC9).
+ */
+export function listPeopleByTrip(db: Db, tripId: number, ownerId: number): PersonRecord[] {
   const rows = db.all<PersonRow>(
-    'SELECT id, trip_id, name, created_at FROM people WHERE trip_id = ? ORDER BY created_at ASC, id ASC',
-    [tripId],
+    'SELECT p.id, p.trip_id, p.name, p.created_at FROM people p JOIN trips t ON t.id = p.trip_id WHERE p.trip_id = ? AND t.owner_id = ? ORDER BY p.created_at ASC, p.id ASC',
+    [tripId, ownerId],
   );
   return rows.map(mapPerson);
 }
 
 /**
- * Finds one person only if they are on the given trip (F3.R9). Returns undefined for a missing
- * person and for a person on another trip. The trip's owner is checked through the trip (F3.AC9).
+ * Finds one person only if they are on the given trip and the trip belongs to the owner (F3.R9,
+ * F3.AC9). Returns undefined for a missing person, a person on another trip, and another user's trip.
  */
 export function findPersonOnTrip(
   db: Db,
   personId: number,
   tripId: number,
+  ownerId: number,
 ): PersonRecord | undefined {
   const row = db.get<PersonRow>(
-    'SELECT id, trip_id, name, created_at FROM people WHERE id = ? AND trip_id = ?',
-    [personId, tripId],
+    'SELECT p.id, p.trip_id, p.name, p.created_at FROM people p JOIN trips t ON t.id = p.trip_id WHERE p.id = ? AND p.trip_id = ? AND t.owner_id = ?',
+    [personId, tripId, ownerId],
   );
   if (row === undefined) {
     return undefined;
@@ -99,12 +107,21 @@ export function findPersonOnTrip(
 }
 
 /**
- * Deletes one person by ID, only if they are on the given trip (F3.R8, F3.AC9). The trip ID is part of
- * the WHERE clause, so a person on another trip is never deleted even if the ID is passed in. The caller
- * checks ownership and in-use first. Returns true when a row was removed.
+ * Deletes one person by ID, only if they are on the given trip and the trip belongs to the owner
+ * (F3.R8, F3.AC9). The trip ID and owner are part of the WHERE clause, so a person on another trip
+ * is never deleted even if the ID is passed in. The caller checks in-use first. Returns true when a
+ * row was removed.
  */
-export function deletePersonById(db: Db, personId: number, tripId: number): boolean {
-  const result = db.run('DELETE FROM people WHERE id = ? AND trip_id = ?', [personId, tripId]);
+export function deletePersonById(
+  db: Db,
+  personId: number,
+  tripId: number,
+  ownerId: number,
+): boolean {
+  const result = db.run(
+    'DELETE FROM people WHERE id = ? AND trip_id = ? AND trip_id IN (SELECT id FROM trips WHERE owner_id = ?)',
+    [personId, tripId, ownerId],
+  );
   return result.changes > 0;
 }
 

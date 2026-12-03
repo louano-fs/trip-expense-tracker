@@ -61,10 +61,14 @@ export function addPerson(
   try {
     const id = deps.store.insertPerson({
       tripId: input.tripId,
+      ownerId: input.ownerId,
       name: checked.name,
       nameKey: personNameKey(checked.name),
       createdAt,
     });
+    if (id === undefined) {
+      return { ok: false, reason: 'not-found' };
+    }
     return {
       ok: true,
       person: { id, tripId: input.tripId, name: checked.name, createdAt },
@@ -90,7 +94,10 @@ export function listPeople(
   if (!userOwnsTrip(input.tripId, input.ownerId, deps)) {
     return { ok: false, reason: 'not-found' };
   }
-  return { ok: true, people: sortPeopleInOrder(deps.store.listPeopleByTrip(input.tripId)) };
+  return {
+    ok: true,
+    people: sortPeopleInOrder(deps.store.listPeopleByTrip(input.tripId, input.ownerId)),
+  };
 }
 
 /**
@@ -106,14 +113,14 @@ export function removePerson(
     return { ok: false, reason: 'not-found' };
   }
   return deps.store.transaction<RemovePersonResult>(() => {
-    const person = deps.store.findPersonOnTrip(input.personId, input.tripId);
+    const person = deps.store.findPersonOnTrip(input.personId, input.tripId, input.ownerId);
     if (person === undefined) {
       return { ok: false, reason: 'not-found' };
     }
     if (deps.store.isPersonInUse(input.personId)) {
       return { ok: false, status: 409, message: IN_USE };
     }
-    deps.store.deletePerson(input.personId, input.tripId);
+    deps.store.deletePerson(input.personId, input.tripId, input.ownerId);
     return { ok: true };
   });
 }

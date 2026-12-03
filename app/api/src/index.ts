@@ -117,12 +117,13 @@ try {
   // an owned trip. The remove check and delete run in one transaction (F3.R6).
   const personStore: PersonStore = {
     insertPerson: (person) => insertPerson(db, person),
-    listPeopleByTrip: (tripId) => listPeopleByTrip(db, tripId).map((person) => ({ ...person })),
-    findPersonOnTrip: (personId, tripId) => {
-      const person = findPersonOnTrip(db, personId, tripId);
+    listPeopleByTrip: (tripId, ownerId) =>
+      listPeopleByTrip(db, tripId, ownerId).map((person) => ({ ...person })),
+    findPersonOnTrip: (personId, tripId, ownerId) => {
+      const person = findPersonOnTrip(db, personId, tripId, ownerId);
       return person === undefined ? undefined : { ...person };
     },
-    deletePerson: (personId, tripId) => deletePersonById(db, personId, tripId),
+    deletePerson: (personId, tripId, ownerId) => deletePersonById(db, personId, tripId, ownerId),
     isPersonInUse: (personId) => isPersonInUse(db, personId),
     transaction,
   };
