@@ -42,8 +42,11 @@ interface PersonRow {
  */
 export type UsageCheck = (db: Db, personId: number) => boolean;
 
-/** In-use checks run before a person can be removed. Empty until F4 and F6 add theirs (F3.R7). */
-export const usageChecks: UsageCheck[] = [];
+/**
+ * In-use checks run before a person can be removed (F3.R7). F4 adds the expense check;
+ * F6 (payments) adds its own when it is built.
+ */
+export const usageChecks: UsageCheck[] = [expenseUsesPerson];
 
 function isPersonNameUniqueViolation(err: unknown): boolean {
   if (!(err instanceof Error)) {
@@ -123,6 +126,19 @@ export function deletePersonById(
     [personId, tripId, ownerId],
   );
   return result.changes > 0;
+}
+
+/**
+ * F4 usage check (F4.R12): true while the person is the payer of any expense or a participant in
+ * any expense. It takes no owner, because UsageCheck fixes the signature (F3.R7); the remove
+ * service checks the trip owner first.
+ */
+export function expenseUsesPerson(db: Db, personId: number): boolean {
+  const row = db.get<{ 1: number }>(
+    'SELECT 1 FROM expenses WHERE payer_id = ? UNION SELECT 1 FROM expense_participants WHERE person_id = ? LIMIT 1',
+    [personId, personId],
+  );
+  return row !== undefined;
 }
 
 /** Runs the given checks and returns true if any of them reports the person is in use (F3.R7). */

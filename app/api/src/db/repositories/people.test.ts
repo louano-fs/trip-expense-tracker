@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DuplicatePersonError,
   deletePersonById,
+  expenseUsesPerson,
   findPersonOnTrip,
   insertPerson,
   isPersonInUse,
@@ -305,11 +306,37 @@ describe('F3.R9 deletePersonById repository', () => {
   });
 });
 
+describe('F4.AC12 expense usage check', () => {
+  it('F4.AC12 expenseUsesPerson sends the person ID twice, checks payers and participants, and is false when no row is found', () => {
+    const db = new FakeDb();
+
+    expect(expenseUsesPerson(db, PERSON_ID)).toBe(false);
+
+    expectParameterised(db.lastCall(), [PERSON_ID, PERSON_ID]);
+    expect(db.lastCall().sql).toContain('FROM expenses WHERE payer_id = ?');
+    expect(db.lastCall().sql).toContain('FROM expense_participants WHERE person_id = ?');
+
+    db.rows = [{ 1: 1 }];
+    expect(expenseUsesPerson(db, PERSON_ID)).toBe(true);
+  });
+
+  it('F4.AC12 isPersonInUse reports true when the registered expense check finds a row, and false when it finds none', () => {
+    const db = new FakeDb();
+
+    expect(isPersonInUse(db, PERSON_ID)).toBe(false);
+    expect(db.calls).toHaveLength(1);
+    expectParameterised(db.lastCall(), [PERSON_ID, PERSON_ID]);
+
+    db.rows = [{ 1: 1 }];
+    expect(isPersonInUse(db, PERSON_ID)).toBe(true);
+  });
+});
+
 describe('F3.AC8 in-use check (base case)', () => {
   it('F3.AC8 isPersonInUse returns false when no usage checks are registered', () => {
     const db = new FakeDb();
 
-    expect(isPersonInUse(db, PERSON_ID)).toBe(false);
+    expect(isPersonInUseBy([], db, PERSON_ID)).toBe(false);
     expect(db.calls).toHaveLength(0);
   });
 
