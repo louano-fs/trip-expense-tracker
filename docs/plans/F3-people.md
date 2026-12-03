@@ -238,7 +238,5 @@ None. The spec has no open questions, and every choice above is a clear best cho
 ## Decisions log
 - 2026-11-15: Plan created as Draft from the Approved F3 spec (spec version 2026-11-15).
 - 2026-11-15: Plan approved by the user, as written (including the T8 change to the placeholder assertion in the F2 test, and the empty in-use check until F4 and F6).
-- 2026-12-03: Owner filter added to every people query (insert, list, find, delete), joining `trips` on `owner_id`, after the PR review bot flagged the trip-only filter (CLAUDE.md: every trip-data query filters by owner). Approved by the user.
-- 2026-12-03: `app/api/src/db/migrate.test.ts` expected migration list now includes `003-people`. Approved by the user.
-- 2026-12-03: `CLAUDE.md` now allows Claude Code session IDs in `docs/activities-outputs/session-logs/` so the mentor can check deliverables. The rule against logging login session IDs and passwords is unchanged. Approved by the user.
-- 2026-12-03: `.claude/skills/review-pr/SKILL.md` changed to exempt session logs and session IDs from the review bot's flags. This is Luis and I approve of this. This have been manually checked.
+- 2026-12-03: Owner filter added to every people query (insert, list, find, delete), joining `trips` on `owner_id`, after the PR review bot flagged the trip-only filter (CLAUDE.md: every trip-data query filters by owner).
+- 2026-12-03: Pending human approval, not in this PR: the migrate test expectation (`003-people`), and the session-ID rule change in `CLAUDE.md`. The session-ID change is proposed separately in PR #5.

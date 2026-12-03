@@ -42,10 +42,6 @@ Each item below is a **blocking** finding if the diff breaks it. Check every cha
 - Passwords, tokens, keys or personal data written to a log line, an error message or a response body.
 - Passwords stored in plain text instead of as a hash.
 
-**Session logs (exempt from the session-ID rule)**
-- The files under `docs/activities-outputs/session-logs/` and `docs/activities-outputs/usage.md` are written by the session-log hook as committed evidence for the weekly reviews (see `docs/activities-outputs/README.md`). Session IDs and model or token-usage lines in these files are expected. Do not flag them as a secrets or personal-data finding, and do not flag the files as out of scope.
-- These files are still checked for passwords, tokens, API keys, `.env` values and `.claude/settings.local.json` contents. Any of those is blocking.
-
 **Unsafe SQL**
 - Any query built by joining or template-interpolating a value into the SQL string (including `${...}`, `+`, or `.concat` inside a query). Only `?` or named parameters are allowed.
 - Dynamic table or column names taken from input.
