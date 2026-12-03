@@ -1,9 +1,9 @@
 # Plan F4 — Expenses
 
-_Status: Approved (2026-11-15) · Last updated: 2026-11-15 · Spec: [F4-expenses.md](../specs/features/F4-expenses.md) · Spec version: 2026-11-15_
+_Status: Approved (2026-12-03) · Last updated: 2026-12-03 · Spec: [F4-expenses.md](../specs/features/F4-expenses.md) · Spec version: 2026-11-15_
 
 ## Summary
-This plan builds expenses on a trip: the `expenses` and `expense_participants` tables with cascades from `trips` and `expenses`, a pure amount parser and equal-split function (to the cent, leftover cents to the first participants in trip order), add, list and delete with the F1 ownership check, the payer and participant check against the trip's people, and the usage check that stops a person in an expense being removed. It also builds the Expenses section on the trip page, which replaces the expense part of the F3 placeholder. It has 8 tasks. Four are marked **Needs person review**: T2 (database migration), T4 (API ownership checks), T8 (changes an F3 test assertion, which the F4 spec requires) and T2 also adds to the in-use check.
+This plan builds expenses on a trip: the `expenses` and `expense_participants` tables with cascades from `trips` and `expenses`, a pure amount parser and equal-split function (to the cent, leftover cents to the first participants in trip order), add, list and delete with the F1 ownership check, the payer and participant check against the trip's people, and the usage check that stops a person in an expense being removed. It also builds the Expenses section on the trip page, which replaces the expense part of the F3 placeholder. It has 8 tasks. Three are marked **Needs person review**: T2 (database migration, the owner filter on every query, and the one-line change to the migrate test list), T4 (API ownership checks) and T8 (changes an F3 test assertion, which the F4 spec requires).
 
 F4 builds on F1, F2 and F3. Nothing under `app/` exists yet, so F4 can start only after F1, F2 and F3 tasks are committed (see Risks).
 
@@ -30,6 +30,8 @@ From `CLAUDE.md`, the F1–F3 plans:
 | F4.R12 | F4 appends one function to the F3 `usageChecks` array in `db/repositories/people.ts`: a person is in use if they are a payer or a row in `expense_participants` for them. Parameters only. | Exactly the extension point F3.R7 defines. |
 | F4.R13 | Payer and participant IDs are checked with F3's `findPersonOnTrip` inside the add transaction; a person not on the trip gives `400`. | Keeps the check in one place; the spec's `400` for body references. |
 | F4.R13 | Every expense route calls `ownsTrip` (F1) on the trip from F2's trip store, the same as F3. | Reuses the shared check. |
+| F4.R13 (queries) | Every query in `repositories/expenses.ts` takes `ownerId` and filters through `trips.owner_id`, including inserts (which write nothing for another user's trip) and the share load. | CLAUDE.md "Every query on trip data filters by the owner"; F4.AC13; `people.ts` pattern. Requested by the user, 2026-12-03. |
+| F4.R12 (usage check) | `expenseUsesPerson(db, personId)` takes no owner. F3 fixed the `UsageCheck` type; the remove-person service checks the person's owner first with `findPersonOnTrip`. | The one exception to the owner-in-every-query rule; recorded in the Decisions log, 2026-12-03. |
 | F4.R14 | `expenseView` returns `{ id, description, amountCents, payer: {id, name}, participants: [{id, name, shareCents}], createdAt }` only. | Spec R14, same rule as F3.R11. |
 | Spec copy | Amount too large: "Amount is too large." (user's answer, Decisions log). | Spec gives no copy for this case. |
 | F4.R15 | The placeholder text becomes "Balances will appear here." once the Expenses section is shown. | Spec R15: the balance part stays until F5. |
@@ -38,7 +40,7 @@ From `CLAUDE.md`, the F1–F3 plans:
 **Back end (`app/api/src/`):**
 - `expenses/money.ts`: `parseAmountToCents(raw)` (pure) → `{ ok: true, cents }` or `{ ok: false, message }`. `splitEqually(cents, count)` (pure) → integer array summing to `cents`.
 - `expenses/validation.ts`: `validateExpenseDescription(raw)` (pure), reusing `countCharacters` (F1.T2). Returns `{ ok: true, description }` or `{ ok: false, field: 'description', message }`.
-- `expenses/store.ts`: the store interface the service uses (`insertExpense`, `insertShares`, `listExpensesByTrip`, `findExpenseOnTrip`, `deleteExpense`, `transaction`), type only.
+- `expenses/store.ts`: the store interface the service uses (`insertExpense`, `insertShare`, `listExpensesByTrip`, `findExpenseOnTrip`, `deleteExpenseById`, `transaction`), type only. Every call except `transaction` takes `ownerId`.
 - `expenses/service.ts`: `addExpense`, `listExpenses`, `deleteExpense`. Each takes `{ store, tripStore, peopleStore, clock }` and the owner ID. Returns plain results, not HTTP.
 - `expenses/views.ts`: `expenseView(expense, payer, shares)` pure.
 - `http/routes/expenses.ts`: three handlers and `expensesRouter(deps)`. Each handler runs F1's `apiGuard` first, then the service.
@@ -91,20 +93,22 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 - **Builds:** F4.R9 (stored data for order), F4.R11 (cascade), F4.R12 (usage check), F4.R10 (delete data)
 - **Proves:** F4.AC12 (usage check), F4.AC10 (order in SQL), F4.AC13 (parameters); supports F4.AC16 (code review)
 - **Depends on:** F3.T2 (people repository and `usageChecks`), F2.T2 (`trips` table)
-- **Files:** `app/api/src/db/migrations/004-expenses.sql`, `app/api/src/db/repositories/expenses.ts`, `app/api/src/db/repositories/expenses.test.ts`, `app/api/src/db/repositories/people.ts` (one entry added to `usageChecks`), `app/api/src/db/repositories/people.test.ts` (one test added), `docs/specs/data-model.md`
+- **Files:** `app/api/src/db/migrations/004-expenses.sql`, `app/api/src/db/repositories/expenses.ts`, `app/api/src/db/repositories/expenses.test.ts`, `app/api/src/db/repositories/people.ts` (one entry added to `usageChecks`), `app/api/src/db/repositories/people.test.ts` (one test added), `app/api/src/db/migrate.test.ts` (one line: `'004-expenses'` added to the expected list), `docs/specs/data-model.md`
 - **Steps:**
   1. `004-expenses.sql`: create `expenses` and `expense_participants` with the columns, constraints and indexes listed in Data and API changes.
   2. `repositories/expenses.ts` with the `Db` interface, `?` placeholders only:
-     - `insertExpense(db, { tripId, description, amountCents, payerId, createdAt })` returns the new ID.
-     - `insertShare(db, { expenseId, personId, shareCents })`.
-     - `listExpensesByTrip(db, tripId)` with `WHERE trip_id = ? ORDER BY created_at DESC, id DESC`, plus a join to load payer and shares (in one query or two, parameters only).
-     - `findExpenseOnTrip(db, expenseId, tripId)` with `WHERE id = ? AND trip_id = ?`.
-     - `deleteExpenseById(db, expenseId)`.
-  3. `people.ts`: append `expenseUsesPerson(db, personId)` to `usageChecks`: `SELECT 1 FROM expenses WHERE payer_id = ? UNION SELECT 1 FROM expense_participants WHERE person_id = ? LIMIT 1` with the person ID as two parameters.
+     - Owner rule (as `people.ts`): every function takes `ownerId`, and every query that reads or writes expense data joins `trips` or selects from it and filters on `owner_id`. No function writes for another user's trip.
+     - `insertExpense(db, { tripId, ownerId, description, amountCents, payerId, createdAt })`: `INSERT INTO expenses (trip_id, description, amount_cents, payer_id, created_at) SELECT id, ?, ?, ?, ? FROM trips WHERE id = ? AND owner_id = ?`. Returns the new ID, or `undefined` when nothing was written.
+     - `insertShare(db, { expenseId, ownerId, personId, shareCents })`: `INSERT INTO expense_participants (expense_id, person_id, share_cents) SELECT e.id, ?, ? FROM expenses e JOIN trips t ON t.id = e.trip_id WHERE e.id = ? AND t.owner_id = ?`. Returns `true` when a row was written.
+     - `listExpensesByTrip(db, tripId, ownerId)`: `WHERE e.trip_id = ? AND t.owner_id = ? ORDER BY e.created_at DESC, e.id DESC`, joining `trips`, plus the payer. The shares load also joins `trips` and filters on `owner_id` (one query or two, parameters only).
+     - `findExpenseOnTrip(db, expenseId, tripId, ownerId)`: `WHERE e.id = ? AND e.trip_id = ? AND t.owner_id = ?`, joining `trips`.
+     - `deleteExpenseById(db, expenseId, tripId, ownerId)`: `DELETE FROM expenses WHERE id = ? AND trip_id = ? AND trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`, the same shape as `deletePersonById`. Returns `true` when a row was removed.
+  3. `people.ts`: append `expenseUsesPerson(db, personId)` to `usageChecks` (no owner parameter, because F3's `UsageCheck` type fixes the signature; the remove-person service checks the owner first; see Decisions log 2026-12-03): `SELECT 1 FROM expenses WHERE payer_id = ? UNION SELECT 1 FROM expense_participants WHERE person_id = ? LIMIT 1` with the person ID as two parameters.
   4. Update `docs/specs/data-model.md` with both tables and the rule that expenses cascade from trips.
-- **Tests:** With a fake `Db` that records SQL and parameters: each function uses `?` placeholders and passes values as parameters (no string joining); `listExpensesByTrip` sends the trip ID as a parameter and has `ORDER BY created_at DESC, id DESC` (`F4.AC10`); `findExpenseOnTrip` sends the expense ID and trip ID (`F4.AC13`); `expenseUsesPerson` returns `true` when the fake `Db` returns a row for the payer query, and `true` when it returns a row for the participant query (`F4.AC12`), and `false` when neither returns a row. Existing F3 tests still pass with the extra entry. Fakes: fake `Db`. No SQLite file in unit tests.
+  5. `app/api/src/db/migrate.test.ts`: add `'004-expenses'` to the expected migration list (`['001-auth', '002-trips', '003-people']`, line 153). Change nothing else in that test. Person review applies.
+- **Tests:** With a fake `Db` that records SQL and parameters: each function uses `?` placeholders and passes values as parameters (no string joining); `listExpensesByTrip` sends the trip ID and owner ID as parameters and has `ORDER BY created_at DESC, id DESC` (`F4.AC10`); every owner-filtered query (`insertExpense`, `insertShare`, `listExpensesByTrip`, `findExpenseOnTrip`, `deleteExpenseById`) receives `ownerId` as a parameter and its SQL contains `owner_id` (`F4.AC13`); `findExpenseOnTrip` sends the expense ID, trip ID and owner ID; `insertExpense` returns `undefined` and `insertShare` returns `false` when the fake `Db` reports zero changes; `expenseUsesPerson` returns `true` when the fake `Db` returns a row for the payer query, and `true` when it returns a row for the participant query (`F4.AC12`), and `false` when neither returns a row. Existing F3 tests still pass with the extra entry. The migrate test passes with `'004-expenses'` in its list. Fakes: fake `Db`. No SQLite file in unit tests.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/api`; `data-model.md` matches the migration.
-- **Needs person review:** yes (database migration; the cascades, the `CHECK` constraints and the usage check are checked in review).
+- **Needs person review:** yes (database migration; the cascades, the `CHECK` constraints, the owner filter in every query and the usage check are checked in review; the one-line change to the migrate test list).
 - **Commit:** `F4.T2: Add expenses schema, repository and usage check`
 
 ### F4.T3 — Expense service and views
@@ -120,12 +124,12 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
      - Deduplicate `participantIds`; if the payer is missing or there are no participants → `400` on that field.
      - Inside `store.transaction`: load the trip's people (`listPeopleByTrip`, sorted with `sortPeopleInOrder`); every payer and participant ID must be among them, else `400` on `payerId` or `participantIds` (F4.AC14).
      - Compute shares: `splitEqually(amountCents, participants.length)` assigned to participants in trip order (F4.R7).
-     - Insert the expense with `createdAt = clock.now()` in UTC ISO, then one share row per participant.
+     - Insert the expense with `createdAt = clock.now()` in UTC ISO and `ownerId`. If `insertExpense` returns `undefined`, return `'not-found'` before any share is written. Then `insertShare` (with `ownerId`) for each participant; if one writes nothing, throw inside the transaction so it rolls back, and return `'not-found'`. No partial data is left either way (F4.AC13).
      - Return `{ ok: true, expense }` built with `expenseView`.
   3. `listExpenses({ ownerId, tripId }, deps)`: ownership check, then the list from the store, newest first.
-  4. `deleteExpense({ ownerId, tripId, expenseId }, deps)`: ownership check; find the expense on the trip (`'not-found'` if missing); run `store.transaction` that deletes it.
+  4. `deleteExpense({ ownerId, tripId, expenseId }, deps)`: ownership check; find the expense with `findExpenseOnTrip(expenseId, tripId, ownerId)` (`'not-found'` if missing); run `store.transaction` that calls `deleteExpenseById(expenseId, tripId, ownerId)` and returns `'not-found'` if it removed nothing.
   5. `views.ts`: `expenseView(expense, payer, shares)` returns the F4.R14 shape only, with `amountCents` and `shareCents` as integers.
-- **Tests:** `F4.AC1`: fake stores and a fixed clock; "Dinner" 9000 cents by Sam shared by Sam, Alex and Jo gives three 3000-cent shares; saved with trip, trimmed description, payer and UTC time; result has the expense. `F4.AC8`: payer Sam not in the participant list is saved and has no share row. `F4.AC10`: three expenses at different times (and two with the same time ordered by ID) come back newest first. `F4.AC11`: delete removes the expense and its shares in one `transaction` call; the fake store records one transaction. `F4.AC13`: user B listing, adding or deleting on A's trip returns `'not-found'`, and the fake store is unchanged. `F4.AC14`: a payer or participant not on the trip returns `400` with the field name, and the fake store has no insert. `F4.AC17`: `expenseView` has no `owner_id` and no trip data, and amounts are integers. Fakes: in-memory expense store with a `transaction` that records calls; in-memory people and trip stores; fixed clock; fixed IDs.
+- **Tests:** `F4.AC1`: fake stores and a fixed clock; "Dinner" 9000 cents by Sam shared by Sam, Alex and Jo gives three 3000-cent shares; saved with trip, trimmed description, payer and UTC time; result has the expense. `F4.AC8`: payer Sam not in the participant list is saved and has no share row. `F4.AC10`: three expenses at different times (and two with the same time ordered by ID) come back newest first. `F4.AC11`: delete removes the expense and its shares in one `transaction` call; the fake store records one transaction. `F4.AC13`: user B listing, adding or deleting on A's trip returns `'not-found'`, and the fake store is unchanged. The fake store records `ownerId` on every call, and when a fake insert writes nothing, `addExpense` returns `'not-found'` with no share written. `F4.AC14`: a payer or participant not on the trip returns `400` with the field name, and the fake store has no insert. `F4.AC17`: `expenseView` has no `owner_id` and no trip data, and amounts are integers. Fakes: in-memory expense store with a `transaction` that records calls; in-memory people and trip stores; fixed clock; fixed IDs.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/api`; no test calls the real clock.
 - **Needs person review:** no
 - **Commit:** `F4.T3: Add expense service and views`
@@ -235,7 +239,7 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 | F4.AC10 | T2, T3, T6 | Unit (T2, T3); component (T6) |
 | F4.AC11 | T3, T7 | Unit (T3); component (T7) |
 | F4.AC12 | T2, T3 | Unit (T2, T3) |
-| F4.AC13 | T2, T3, T4, T5, T7 | Unit (T2, T3, T4); component (T7); code review (owner filter, T2) |
+| F4.AC13 | T2, T3, T4, T5, T7 | Unit (T2 `ownerId` parameter, T3, T4); component (T7); code review (owner filter, T2) |
 | F4.AC14 | T3, T4, T5 | Unit (T3, T4); client (T5) |
 | F4.AC15 | T4, T5 | Unit (T4) |
 | F4.AC16 | T2 | Code review (cascades and transaction, T2) |
@@ -247,7 +251,10 @@ A person checks these in code review, because unit tests can't prove them:
 - [ ] `expenses.trip_id` references `trips(id) ON DELETE CASCADE`, and `expense_participants.expense_id` references `expenses(id) ON DELETE CASCADE` (F4.T2).
 - [ ] `payer_id` and `person_id` have no cascade, so a person in an expense cannot be deleted by the database (F4.T2).
 - [ ] The `CHECK` constraints on amounts and shares exist in `004-expenses.sql` (F4.T2).
-- [ ] Every expense query in `repositories/expenses.ts` has `?` parameters only and filters by `trip_id` (and `id` for find). The owner check happens through the trip (F4.T2, F4.T3).
+- [ ] Every query in `repositories/expenses.ts` takes `ownerId`, uses `?` parameters only, and filters through `trips.owner_id` (joins for reads and shares, `IN (SELECT …)` for delete) (F4.T2, F4.AC13).
+- [ ] Inserts for expenses and shares write nothing for another user's trip, and the add service returns `not-found` with no partial data (F4.T2, F4.T3).
+- [ ] `migrate.test.ts` lists `004-expenses`: a one-line change to an existing test, which a person approves (F4.T2).
+- [ ] `expenseUsesPerson` takes no owner, as the Decisions log (2026-12-03) records; the remove-person service checks the owner first (F4.T2).
 - [ ] `addExpense` inserts the expense and all share rows inside one transaction, and `deleteExpense` deletes inside one transaction (F4.T3).
 - [ ] The shares of each saved expense add up to its amount (F4.T3, F4.R7).
 - [ ] `apiGuard` runs before the service in all three handlers (F4.T4).
@@ -262,7 +269,7 @@ A person checks these in code review, because unit tests can't prove them:
 - **Share sums and money.** All money is integer cents. The parser never uses floats, and `splitEqually` is tested with a table so a rounding bug shows in unit tests, not in balances (F5).
 - **Amount ceiling.** The ceiling is `Number.MAX_SAFE_INTEGER` cents, so one expense can't lose precision in JavaScript. F5 sums balances over many expenses; if totals ever grow past that ceiling, F5 must be planned again.
 - **Budget ($15, Haiku only):** eight tasks, each one session. Stop and ask if a task runs long.
-- **Owner checks cannot be fully unit tested.** The query filter, cascades and `CHECK` constraints are checked in code review only, as the spec's test plan says.
+- **Owner checks cannot be fully unit tested.** The unit tests check that `ownerId` is passed as a parameter and that the SQL filters on `owner_id`. The filter's effect, the cascades and the `CHECK` constraints are checked in code review only, as the spec's test plan says.
 
 ## Open questions
 None. The spec has no open questions, and the one gap (the message for an amount over the ceiling) was answered by the user: "Amount is too large."
@@ -271,3 +278,6 @@ None. The spec has no open questions, and the one gap (the message for an amount
 - 2026-11-15: Plan created as Draft from the Approved F4 spec (spec version 2026-11-15).
 - 2026-11-15: Message for an amount over the largest exact whole-cent value → "Amount is too large." (the spec gave no copy for this case).
 - 2026-11-15: Plan approved by the user, as written (8 tasks; T2, T4 and T8 need person review).
+- 2026-12-03: Plan set back to Draft and revised, by the user's request. Task IDs unchanged; F4.T1 is committed. Reason: F4.T2 was blocked because the approved repository signatures had no owner, which conflicts with CLAUDE.md and F4.AC13. Changes: every expense query takes `ownerId` and filters through `trips.owner_id` (T2); inserts write nothing for another user's trip and the add service returns `not-found` with no partial data (T2, T3); `deleteExpenseById` takes `tripId` and `ownerId`, as `deletePersonById` does (T2); the owner check is unit-tested as a parameter and in the SQL text (T2, F4.AC13); `migrate.test.ts` gains `'004-expenses'` in its list (T2, person review).
+- 2026-12-03: Exception: `expenseUsesPerson(db, personId)` keeps its signature with no owner, because F3 fixed the `UsageCheck` type. The remove-person service checks the person's owner first with `findPersonOnTrip`. Approved by the user.
+- 2026-12-03: Plan approved by the user (revised version, 8 tasks; T2, T4 and T8 need person review). The user also approved adding `'004-expenses'` to the expected list in `migrate.test.ts` (F4.T2).
