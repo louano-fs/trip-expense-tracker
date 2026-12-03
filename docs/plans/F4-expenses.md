@@ -253,22 +253,22 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 
 ## Review checklist
 A person checks these in code review, because unit tests can't prove them:
-- [ ] `expenses.trip_id` references `trips(id) ON DELETE CASCADE`, and `expense_participants.expense_id` references `expenses(id) ON DELETE CASCADE` (F4.T2).
-- [ ] `payer_id` and `person_id` have no cascade, so a person in an expense cannot be deleted by the database (F4.T2).
-- [ ] The `CHECK` constraints on amounts and shares exist in `004-expenses.sql` (F4.T2).
-- [ ] Every query in `repositories/expenses.ts` takes `ownerId`, uses `?` parameters only, and filters through `trips.owner_id` (joins for reads and shares, `IN (SELECT …)` for delete) (F4.T2, F4.AC13).
-- [ ] Inserts for expenses and shares write nothing for another user's trip, and the add service returns `not-found` with no partial data (F4.T2, F4.T3).
-- [ ] `migrate.test.ts` lists `004-expenses`: a one-line change to an existing test, which a person approves (F4.T2).
-- [ ] `expenseUsesPerson` takes no owner, as the Decisions log (2026-12-03) records; the remove-person service checks the owner first (F4.T2).
-- [ ] `addExpense` inserts the expense and all share rows inside one transaction, and `deleteExpense` deletes inside one transaction (F4.T3).
-- [ ] The shares of each saved expense add up to its amount (F4.T3, F4.R7).
-- [ ] `apiGuard` runs before the service in all three handlers (F4.T4).
-- [ ] No route for editing an expense exists (F4.T4, F4.R16).
-- [ ] No response contains `owner_id` or another user's data (F4.T3, F4.T4).
-- [ ] The F3 page tests' assertions on the old placeholder sentence are replaced, not removed, and the new text matches the F4 spec: "F2.R7 a found trip shows the placeholder text, Delete trip and Back to trips" and "F3.AC13 a found trip shows the People section and the balance placeholder text". A person approves these changes to existing tests (F4.T8; approved 2026-12-03).
-- [ ] `ExpensesSection` refreshes only the people when `peopleVersion` changes: the expense list and typed values are kept, new people are checked, removed people leave the payer and sharers (F4.T8).
-- [ ] `TripPage` passes `peopleVersion` to `ExpensesSection`, and `PeopleSection` calls `onPeopleChanged` on add, remove and reload (not on the first load). The `F4.AC9` test in `TripPage.test.tsx` covers this wiring (F4.T8).
-- [ ] The expense usage check is in `usageChecks`, and the F3 remove endpoint returns `409` for a payer and for a participant (F4.T2; F4.AC12).
+- [x] `expenses.trip_id` references `trips(id) ON DELETE CASCADE`, and `expense_participants.expense_id` references `expenses(id) ON DELETE CASCADE` (F4.T2).
+- [x] `payer_id` and `person_id` have no cascade, so a person in an expense cannot be deleted by the database (F4.T2).
+- [x] The `CHECK` constraints on amounts and shares exist in `004-expenses.sql` (F4.T2).
+- [x] Every query in `repositories/expenses.ts` takes `ownerId`, uses `?` parameters only, and filters through `trips.owner_id` (joins for reads and shares, `IN (SELECT …)` for delete) (F4.T2, F4.AC13).
+- [x] Inserts for expenses and shares write nothing for another user's trip, and the add service returns `not-found` with no partial data (F4.T2, F4.T3).
+- [x] `migrate.test.ts` lists `004-expenses`: a one-line change to an existing test, which a person approves (F4.T2).
+- [x] `expenseUsesPerson` takes no owner, as the Decisions log (2026-12-03) records; the remove-person service checks the owner first (F4.T2).
+- [x] `addExpense` inserts the expense and all share rows inside one transaction, and `deleteExpense` deletes inside one transaction (F4.T3).
+- [x] The shares of each saved expense add up to its amount (F4.T3, F4.R7).
+- [x] `apiGuard` runs before the service in all three handlers (F4.T4).
+- [x] No route for editing an expense exists (F4.T4, F4.R16).
+- [x] No response contains `owner_id` or another user's data (F4.T3, F4.T4).
+- [x] The F3 page tests' assertions on the old placeholder sentence are replaced, not removed, and the new text matches the F4 spec: "F2.R7 a found trip shows the placeholder text, Delete trip and Back to trips" and "F3.AC13 a found trip shows the People section and the balance placeholder text". A person approves these changes to existing tests (F4.T8; approved 2026-12-03).
+- [x] `ExpensesSection` refreshes only the people when `peopleVersion` changes: the expense list and typed values are kept, new people are checked, removed people leave the payer and sharers (F4.T8).
+- [x] `TripPage` passes `peopleVersion` to `ExpensesSection`, and `PeopleSection` calls `onPeopleChanged` on add, remove and reload (not on the first load). The `F4.AC9` test in `TripPage.test.tsx` covers this wiring (F4.T8).
+- [x] The expense usage check is in `usageChecks`, and the F3 remove endpoint returns `409` for a payer and for a participant (F4.T2; F4.AC12).
 
 ## Risks
 - **F1, F2 and F3 must be built first.** F4 uses F1's guards, migration runner and client; F2's trips table and trip store; and F3's people table, people store, `usageChecks` and People section. None of this is committed yet, so F4 starts only after F1, F2 and F3 tasks are committed (on `week-1` or the feature branches).
@@ -295,3 +295,4 @@ None. The spec has no open questions, and the one gap (the message for an amount
 - 2026-12-03: F4.T8 tests: a `TripPage.test.tsx` test named `F4.AC9` is added (no people, add one through the People section, the expense form becomes available without a refresh). Existing tests in `PeopleSection.test.tsx` and `ExpensesSection.test.tsx` are not changed. In `TripPage.test.tsx` only the approved placeholder assertion may change. `onPeopleChanged` is called on reload but not on the first load.
 - 2026-12-03: F3.AC8 test change approved by the user (option 1). Reason: F4.T2 registers `expenseUsesPerson` in `usageChecks`, so `isPersonInUse` now queries the database, and the F3.AC8 base-case test's zero-call assertion fails. The test may call `isPersonInUseBy([], db, PERSON_ID)` instead; its name and both expectations stay. F4.T2 Files, Steps and Needs person review updated to match. Plan stays Approved.
 - 2026-12-03: F4.T8 placeholder test changes approved by the user. Both assertions that showed the old sentence "Expenses and balances will appear here." now expect "Balances will appear here.": "F2.R7 a found trip shows the placeholder text, Delete trip and Back to trips" and "F3.AC13 a found trip shows the People section and the balance placeholder text" (renamed from "…the expense and balance placeholder text"). The user also approved the added `listExpenses` mock defaults in existing `beforeEach` blocks and the PeopleSection test names. F4.T8 Tests, Needs person review and Review checklist updated to match. Plan stays Approved.
+- 2026-12-03: The user reviewed all 16 items in the Review checklist and confirmed they are correct. All items are ticked. Plan stays Approved.
