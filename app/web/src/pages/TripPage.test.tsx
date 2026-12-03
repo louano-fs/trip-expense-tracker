@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
 import { listPeople } from '../api/people';
@@ -189,7 +189,7 @@ describe('F3 trip page people section', () => {
     renderTripPage();
 
     expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
-    expect(listPeopleMock).toHaveBeenCalledWith(5);
+    await waitFor(() => expect(listPeopleMock).toHaveBeenCalledWith(5));
     expect(screen.getByText('Expenses and balances will appear here.')).toBeTruthy();
   });
 

@@ -63,7 +63,7 @@ jobs:
       - name: Run Claude review (Haiku, file tools only)
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: "/review-pr Review the pull request described by pr.diff and pr-info.md in the working directory and write review.md."
           claude_args: "--model claude-haiku-5-5 --allowedTools Read,Grep,Glob,Write --max-turns 30"
