@@ -241,4 +241,4 @@ None. The spec has no open questions, and every choice above is a clear best cho
 - 2026-12-03: Owner filter added to every people query (insert, list, find, delete), joining `trips` on `owner_id`, after the PR review bot flagged the trip-only filter (CLAUDE.md: every trip-data query filters by owner). Approved by the user.
 - 2026-12-03: `app/api/src/db/migrate.test.ts` expected migration list now includes `003-people`. Approved by the user.
 - 2026-12-03: `CLAUDE.md` now allows Claude Code session IDs in `docs/activities-outputs/session-logs/` so the mentor can check deliverables. The rule against logging login session IDs and passwords is unchanged. Approved by the user.
-- 2026-12-03: `.claude/skills/review-pr/SKILL.md` changed to exempt session logs and session IDs from the review bot's flags. Approved by the user.
+- 2026-12-03: `.claude/skills/review-pr/SKILL.md` changed to exempt session logs and session IDs from the review bot's flags. This is Luis and I approve of this. This have been manually checked.

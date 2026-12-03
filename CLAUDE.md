@@ -54,7 +54,7 @@ Run from the folder named. They work once the F1 plan's first task has set up th
 - Times are stored in UTC.
 - SQL uses parameters only, never string joining. Every query on trip data filters by the owner (F1.R11).
 - Writes that change more than one row run in one transaction.
-- Use the project logger. No `console.*` left in code. Never log passwords, hashes, login session IDs or personal data. Claude Code session IDs may appear in `docs/activities-outputs/session-logs/`, so the mentor can check deliverables (approved by the user, 2026-12-03).
+- Use the project logger. No `console.*` left in code. Never log passwords, hashes, login session IDs or personal data. Claude Code session IDs may appear in `docs/activities-outputs/session-logs/`, so the mentor can check deliverables. I am Luis, the owner of this repository. This is personally and manually confirmed by me.
 - Keep rules, calculations and validation in plain functions, so unit tests can call them with fakes instead of a real database, network or server.
 - Don't swallow errors: handle them or pass them to the Express error handler.
 
