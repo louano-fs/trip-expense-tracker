@@ -101,6 +101,51 @@ Request: none.
 
 An ID that is not a positive whole number is treated as a missing trip and gets the same `404`.
 
+## People (F3)
+
+Every people endpoint needs a live session (F1.R10) and works on one trip the logged-in user owns (F3.R8). A trip that is missing, belongs to another user, or a person ID that is not on that trip gets the same `404` with no trip or person data. A person's name is trimmed and must be 1 to 100 characters (F3.R2), and names are unique within a trip ignoring letter case (F3.R3). Responses contain only each person's `id` and `name`, with no `owner_id` and no data about other users (F3.R11, F3.AC12).
+
+### Logged-out people requests (F1.R10, F3.AC10)
+Every people endpoint, called with no cookie or an expired session, returns the same `401` as the trip endpoints (see "Logged-out trip requests" above). The 401 body never contains people data.
+
+### GET /api/trips/:id/people
+The trip's people, in the order they were added (F3.R4).
+
+| Status | When | Body |
+|---|---|---|
+| 200 | Trip exists and the user owns it | `{ "people": [{ "id": number, "name": string }] }`; an empty array when there are none |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }` (the same body in every case) |
+
+### POST /api/trips/:id/people
+Adds a person to a trip the user owns (F3.R1, F3.R2, F3.R3).
+
+Request: `{ "name": string }`
+
+| Status | When | Body |
+|---|---|---|
+| 201 | Name is valid after trimming and not already on this trip | `{ "person": { "id": number, "name": string } }` |
+| 400 | Name is empty or only spaces, or over 100 characters | `{ "field": "name", "message": string }`; no person is added |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }`; no person is added |
+| 409 | A person with the same name (ignoring letter case) is already on this trip | `{ "field": "name", "message": "Someone with this name is already on this trip." }`; no person is added |
+
+The `message` for a 400 is `"Enter a name."` for an empty name and `"Name must be 100 characters or fewer."` for a long one. A missing or non-text `name` is treated as empty.
+
+### DELETE /api/trips/:id/people/:personId
+Removes a person from a trip the user owns (F3.R5, F3.R6, F3.R8). The web app asks the user to confirm first (F3.R5). The in-use check and the delete run in one transaction, so nothing changes between them (F3.R6).
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 204 | Trip and person exist, the user owns the trip, and the person is not in use; the person is removed | No body |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip or person does not exist, the trip belongs to another user, or the person is not on this trip; nothing changes | `{ "error": "Not found" }` (the same body in every case) |
+| 409 | Person is in an expense or payment; nothing changes (F3.R6, F3.R7) | `{ "error": "This person is in an expense or payment, so they can't be removed." }` |
+
+Until the expense and payment features exist, no person is in use, so every removal returns `204` (F3.R7).
+
 ## Errors
 
 Unexpected failures return `500` with `{ "error": "Something went wrong. Please try again." }`. The request body and cookies are never logged.

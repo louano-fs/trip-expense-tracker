@@ -12,7 +12,15 @@ import {
   insertTrip,
   listTripsByOwner,
 } from './db/repositories/trips.ts';
+import {
+  deletePersonById,
+  findPersonOnTrip,
+  insertPerson,
+  isPersonInUse,
+  listPeopleByTrip,
+} from './db/repositories/people.ts';
 import type { TripStore } from './trips/store.ts';
+import type { PersonStore } from './people/store.ts';
 import { buildBlocklist, STARTER_BLOCKLIST } from './auth/blocklist.ts';
 import { hashPassword, verifyPassword } from './auth/password.ts';
 import { register } from './auth/register.ts';
@@ -21,6 +29,7 @@ import { createLoginThrottle } from './auth/throttle.ts';
 import { endSession, type Clock, type RandomSource, type SessionStore } from './auth/sessions.ts';
 import { createApp } from './http/app.ts';
 import { tripRouteService } from './http/routes/trips.ts';
+import { peopleRouteService } from './http/routes/people.ts';
 
 const logger = createLogger();
 
@@ -103,6 +112,22 @@ try {
     transaction,
   };
 
+  // People store adapter: maps the people repository onto the service store (F3.R1, F3.R6, F3.R8).
+  // The trip is checked by the service through the trip store above, so every people query goes through
+  // an owned trip. The remove check and delete run in one transaction (F3.R6).
+  const personStore: PersonStore = {
+    insertPerson: (person) => insertPerson(db, person),
+    listPeopleByTrip: (tripId, ownerId) =>
+      listPeopleByTrip(db, tripId, ownerId).map((person) => ({ ...person })),
+    findPersonOnTrip: (personId, tripId, ownerId) => {
+      const person = findPersonOnTrip(db, personId, tripId, ownerId);
+      return person === undefined ? undefined : { ...person };
+    },
+    deletePerson: (personId, tripId, ownerId) => deletePersonById(db, personId, tripId, ownerId),
+    isPersonInUse: (personId) => isPersonInUse(db, personId),
+    transaction,
+  };
+
   const app = createApp({
     logger,
     auth: {
@@ -115,6 +140,11 @@ try {
       sessions,
       clock,
       service: tripRouteService({ store: tripStore, clock }),
+    },
+    people: {
+      sessions,
+      clock,
+      service: peopleRouteService({ store: personStore, tripStore, clock }),
     },
   });
 

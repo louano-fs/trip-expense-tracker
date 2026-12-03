@@ -41,6 +41,21 @@ export const copy = {
   newTripButton: 'New trip',
   // Row text under the trip name, e.g. "Created 15 Nov 2026".
   tripCreated: (date: string) => `Created ${date}`,
+  // Added in F3.T6 for the People section on the trip page (new copy, for review).
+  // Wording from docs/specs/features/F3-people.md "States & errors" and F3.R2 and F3.R3.
+  peopleHeading: 'People',
+  peopleLoading: 'Loading people…',
+  peopleLoadFailed: "Couldn't load people.",
+  peopleEmpty: 'No people yet. Add the people on this trip to start splitting costs.',
+  personNameLabel: 'Name',
+  addPerson: 'Add person',
+  addPersonBusy: 'Adding person...',
+  personNameEmpty: 'Enter a name.',
+  personNameTooLong: 'Name must be 100 characters or fewer.',
+  personNameTaken: 'Someone with this name is already on this trip.',
+  remove: 'Remove',
+  // Accessible name of the Remove button on a row, for example "Remove Sam".
+  removePersonLabel: (name: string) => `Remove ${name}`,
 } as const;
 
 // Builds the throttle message. The wait is rounded up, as the spec requires:

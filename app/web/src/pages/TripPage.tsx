@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
 import { ApiError } from '../api/client';
 import { DeleteTripDialog } from '../components/DeleteTripDialog';
+import { PeopleSection } from '../components/PeopleSection';
 import { RequireSession } from '../components/RequireSession';
 import { copy } from '../copy';
 import { formatCreatedDate } from '../format/date';
@@ -10,7 +11,8 @@ import { formatCreatedDate } from '../format/date';
 // Copy for the trip page (F2.R7, F2.R12). Added in F2.T8 (new copy, for review). Wording from F2-trips.md.
 const tripCopy = {
   loading: 'Loading trip…',
-  placeholder: 'People, expenses and balances will appear here.',
+  // F3.R10: the people part is now the People section; only the expense and balance text stays.
+  placeholder: 'Expenses and balances will appear here.',
   deleteTrip: 'Delete trip',
   backToTrips: 'Back to trips',
   notFoundHeading: 'Trip not found',
@@ -106,6 +108,16 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     };
   }, [id]);
 
+  // The People section reports a 401 (session ended) and a 404 (trip gone) through these. F3 States & errors.
+  function endSession() {
+    onChangeRef.current?.(false);
+    setState({ kind: 'ended' });
+  }
+
+  function tripGone() {
+    setState({ kind: 'not-found' });
+  }
+
   if (state.kind === 'ended') {
     return <Navigate to="/login" replace />;
   }
@@ -140,6 +152,7 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     <section>
       <h1>{trip.name}</h1>
       <p>{copy.tripCreated(formatCreatedDate(trip.createdAt))}</p>
+      <PeopleSection tripId={trip.id} onSessionEnded={endSession} onTripGone={tripGone} />
       <p>{tripCopy.placeholder}</p>
       <button ref={deleteButtonRef} type="button" onClick={() => setConfirming(true)}>
         {tripCopy.deleteTrip}
