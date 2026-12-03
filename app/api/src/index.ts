@@ -133,7 +133,7 @@ try {
       return person === undefined ? undefined : { ...person };
     },
     deletePerson: (personId, tripId, ownerId) => deletePersonById(db, personId, tripId, ownerId),
-    isPersonInUse: (personId) => isPersonInUse(db, personId),
+    isPersonInUse: (personId, ownerId) => isPersonInUse(db, personId, ownerId),
     transaction,
   };
 

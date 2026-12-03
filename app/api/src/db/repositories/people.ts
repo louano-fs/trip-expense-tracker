@@ -40,7 +40,7 @@ interface PersonRow {
  * A check that returns true when the person is used somewhere (F3.R7). F4 (expenses) and F6
  * (payments) add their checks to `usageChecks` below.
  */
-export type UsageCheck = (db: Db, personId: number) => boolean;
+export type UsageCheck = (db: Db, personId: number, ownerId: number) => boolean;
 
 /**
  * In-use checks run before a person can be removed (F3.R7). F4 adds the expense check;
@@ -129,26 +129,34 @@ export function deletePersonById(
 }
 
 /**
- * F4 usage check (F4.R12): true while the person is the payer of any expense or a participant in
- * any expense. It takes no owner, because UsageCheck fixes the signature (F3.R7); the remove
- * service checks the trip owner first.
+ * F4 usage check (F4.R12, F4.AC12): true while the person is the payer of an expense or a
+ * participant in an expense on a trip the owner has. Both halves join trips and filter by owner_id,
+ * so another user's expenses never count. Values are bound as parameters only.
  */
-export function expenseUsesPerson(db: Db, personId: number): boolean {
+export function expenseUsesPerson(db: Db, personId: number, ownerId: number): boolean {
   const row = db.get<{ 1: number }>(
-    'SELECT 1 FROM expenses WHERE payer_id = ? UNION SELECT 1 FROM expense_participants WHERE person_id = ? LIMIT 1',
-    [personId, personId],
+    'SELECT 1 FROM expenses e JOIN trips t ON t.id = e.trip_id WHERE e.payer_id = ? AND t.owner_id = ? ' +
+      'UNION ' +
+      'SELECT 1 FROM expense_participants ep JOIN expenses e ON e.id = ep.expense_id JOIN trips t ON t.id = e.trip_id WHERE ep.person_id = ? AND t.owner_id = ? ' +
+      'LIMIT 1',
+    [personId, ownerId, personId, ownerId],
   );
   return row !== undefined;
 }
 
 /** Runs the given checks and returns true if any of them reports the person is in use (F3.R7). */
-export function isPersonInUseBy(checks: readonly UsageCheck[], db: Db, personId: number): boolean {
-  return checks.some((check) => check(db, personId));
+export function isPersonInUseBy(
+  checks: readonly UsageCheck[],
+  db: Db,
+  personId: number,
+  ownerId: number,
+): boolean {
+  return checks.some((check) => check(db, personId, ownerId));
 }
 
-/** Returns true if any registered usage check reports the person is in use (F3.R7). */
-export function isPersonInUse(db: Db, personId: number): boolean {
-  return isPersonInUseBy(usageChecks, db, personId);
+/** Returns true if any registered usage check reports the person is in use for this owner (F3.R7). */
+export function isPersonInUse(db: Db, personId: number, ownerId: number): boolean {
+  return isPersonInUseBy(usageChecks, db, personId, ownerId);
 }
 
 function mapPerson(row: PersonRow): PersonRecord {

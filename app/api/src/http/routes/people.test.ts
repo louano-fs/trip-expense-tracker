@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NewSession, SessionRecord } from '../../db/repositories/sessions.ts';
-import { DuplicatePersonError } from '../../db/repositories/people.ts';
+import { DuplicatePersonError, isPersonInUse } from '../../db/repositories/people.ts';
+import type { Db, RunResult, SqlValue } from '../../db/open.ts';
 import { createSession, type Clock, type SessionStore } from '../../auth/sessions.ts';
 import type { NewStoredPerson, PersonStore, StoredPerson } from '../../people/store.ts';
 import type { StoredTrip, TripStore } from '../../trips/store.ts';
@@ -150,6 +151,37 @@ function memoryPeopleStore(): MemoryPeopleStore {
     },
   };
   return store;
+}
+
+/**
+ * A fake Db for the real expense usage check. Each `get` is recorded with its parameters and answers
+ * with one row when `found` is true. Any write or other read is recorded too, so a test can see that
+ * the check ran no writes.
+ */
+interface FakeExpenseDb extends Db {
+  calls: { method: 'exec' | 'run' | 'get' | 'all'; sql: string; params: readonly SqlValue[] }[];
+}
+
+function fakeExpenseDb(found: boolean): FakeExpenseDb {
+  const calls: FakeExpenseDb['calls'] = [];
+  return {
+    calls,
+    exec(sql: string) {
+      calls.push({ method: 'exec', sql, params: [] });
+    },
+    run(sql: string, params: readonly SqlValue[] = []): RunResult {
+      calls.push({ method: 'run', sql, params });
+      return { changes: 0, lastInsertRowid: 0 };
+    },
+    get<T>(sql: string, params: readonly SqlValue[] = []): T | undefined {
+      calls.push({ method: 'get', sql, params });
+      return found ? ({ 1: 1 } as T) : undefined;
+    },
+    all<T>(sql: string, params: readonly SqlValue[] = []): T[] {
+      calls.push({ method: 'all', sql, params });
+      return [];
+    },
+  };
 }
 
 /** A service fake whose methods are spies, for tests that check what the handler sends. */
@@ -553,5 +585,41 @@ describe('DELETE /api/trips/:id/people/:personId (remove)', () => {
 
     expect(JSON.stringify(inUse.body)).not.toContain('owner_id');
     expect(JSON.stringify(missing.body)).not.toContain('owner_id');
+  });
+
+  it('F4.AC12 removing a person in an expense on the owner\'s trip returns 409 from the real expense check and deletes nothing', () => {
+    const deps = depsFor();
+    const cookie = cookieFor(deps.sessions, OWNER);
+    const tripId = addTrip(deps, OWNER);
+    deps.service.addPerson({ ownerId: OWNER, tripId, rawName: 'Sam' });
+    const db = fakeExpenseDb(true);
+    deps.people.isPersonInUse = (personId, ownerId) => isPersonInUse(db, personId, ownerId);
+    const res = fakeResponse();
+
+    removePersonHandler(deps)(request({ cookie, id: String(tripId), personId: '1' }), res);
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toEqual({
+      error: "This person is in an expense or payment, so they can't be removed.",
+    });
+    expect(db.calls.map((call) => call.method)).toEqual(['get']);
+    expect(db.calls[0]?.params).toEqual([1, OWNER, 1, OWNER]);
+    expect(deps.people.people.has(1)).toBe(true);
+    expect(deps.people.deleteCount).toBe(0);
+  });
+
+  it('F4.AC12 removing a person with no expense on the owner\'s trip is not blocked by the real expense check', () => {
+    const deps = depsFor();
+    const cookie = cookieFor(deps.sessions, OWNER);
+    const tripId = addTrip(deps, OWNER);
+    deps.service.addPerson({ ownerId: OWNER, tripId, rawName: 'Sam' });
+    const db = fakeExpenseDb(false);
+    deps.people.isPersonInUse = (personId, ownerId) => isPersonInUse(db, personId, ownerId);
+    const res = fakeResponse();
+
+    removePersonHandler(deps)(request({ cookie, id: String(tripId), personId: '1' }), res);
+
+    expect(res.statusCode).toBe(204);
+    expect(deps.people.people.has(1)).toBe(false);
   });
 });

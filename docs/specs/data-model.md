@@ -97,7 +97,7 @@ Primary key: `(expense_id, person_id)`, so a person has at most one share in an 
 
 Cascade (F4.R11): expenses cascade from `trips.id`, and shares cascade from `expenses.id`. Deleting a trip deletes its expenses and their shares in one transaction. Payers and participants do not cascade from `people`; the in-use check (F4.R12) stops a person in an expense being removed.
 
-In-use check (F4.R12): `expenseUsesPerson` in `repositories/people.ts` returns true when the person is the payer of an expense or a participant in one. It takes no owner, because `UsageCheck` fixes the signature (F3.R7). It is registered in `usageChecks`.
+In-use check (F4.R12): `expenseUsesPerson(db, personId, ownerId)` in `repositories/people.ts` returns true when the person is the payer of an expense or a participant in one, on a trip the owner has. Both halves join `trips` and filter on `owner_id`, with parameters only. It is registered in `usageChecks`, and `UsageCheck` takes the owner ID as its last argument (F3.R7, F4.AC13).
 
 ## Repositories
 Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders only:
@@ -105,5 +105,5 @@ Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders
 - `sessions.ts`: `insertSession`, `findSessionByHash`, `deleteSession`.
 - `throttle.ts`: `getThrottle`, `saveThrottle`, `clearThrottle`.
 - `trips.ts`: `insertTrip`, `listTripsByOwner`, `findTripForOwner`, `deleteTripById`. The list and find functions always filter by `owner_id`.
-- `people.ts`: `insertPerson` (throws `DuplicatePersonError` on a unique violation of `people_trip_name_key`), `listPeopleByTrip`, `findPersonOnTrip`, `deletePersonById`, `isPersonInUse` (runs `usageChecks`), `expenseUsesPerson` (F4 usage check). The list and find functions filter by `trip_id`; ownership is checked through the trip.
+- `people.ts`: `insertPerson` (throws `DuplicatePersonError` on a unique violation of `people_trip_name_key`), `listPeopleByTrip`, `findPersonOnTrip`, `deletePersonById`, `isPersonInUse(db, personId, ownerId)` (runs `usageChecks`), `expenseUsesPerson(db, personId, ownerId)` (F4 usage check, owner-filtered through `trips`). The list and find functions filter by `trip_id`; ownership is checked through the trip.
 - `expenses.ts`: `insertExpense` and `insertShare` (both write only through a join to `trips` on `owner_id`), `listExpensesByTrip` (newest first, with payer name and shares), `findExpenseOnTrip`, `deleteExpenseById`. Every query filters by `owner_id` through `trips`.
