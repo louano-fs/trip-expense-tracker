@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { addExpense, listExpenses, type Expense } from '../api/expenses';
+import { addExpense, deleteExpense, listExpenses, type Expense } from '../api/expenses';
 import { listPeople, type Person } from '../api/people';
 import { ExpensesSection } from './ExpensesSection';
 
@@ -398,5 +398,100 @@ describe('F4 Expenses section', () => {
 
     expect(screen.getByRole('heading', { name: 'Expenses' })).toBeTruthy();
     expect(screen.getByText('Loading expenses…')).toBeTruthy();
+  });
+});
+
+describe('F4 Expenses section delete', () => {
+  const deleteExpenseMock = vi.mocked(deleteExpense);
+  const DINNER = expenseFixture({ id: 10, description: 'Dinner' });
+  const TAXI = expenseFixture({ id: 11, description: 'Taxi' });
+
+  beforeEach(() => {
+    listExpensesMock.mockReset();
+    addExpenseMock.mockReset();
+    deleteExpenseMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue(THREE_PEOPLE);
+    listExpensesMock.mockResolvedValue([DINNER, TAXI]);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  // Opens the dialog for the expense with the given description, using its row's Delete button.
+  async function openDeleteFor(user: ReturnType<typeof userEvent.setup>, description: string) {
+    await user.click(await screen.findByRole('button', { name: `Delete ${description}` }));
+    return screen.findByRole('dialog');
+  }
+
+  it('F4.AC11 after Delete expense the dialog closes, the notice “Dinner” deleted. shows and the row is gone', async () => {
+    const user = userEvent.setup();
+    deleteExpenseMock.mockResolvedValue('deleted');
+    render(<ExpensesSection tripId={TRIP_ID} />);
+
+    const dialog = await openDeleteFor(user, 'Dinner');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete expense' }));
+
+    expect((await screen.findByRole('status')).textContent).toBe('“Dinner” deleted.');
+    expect(deleteExpenseMock).toHaveBeenCalledTimes(1);
+    expect(deleteExpenseMock).toHaveBeenCalledWith(TRIP_ID, DINNER.id);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(descriptionsInList()).toEqual(['Taxi']);
+  });
+
+  it('F4.AC11 Cancel closes the dialog, makes no delete call, keeps the expense listed and returns focus to its Delete button', async () => {
+    const user = userEvent.setup();
+    render(<ExpensesSection tripId={TRIP_ID} />);
+
+    const dialog = await openDeleteFor(user, 'Dinner');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deleteExpenseMock).not.toHaveBeenCalled();
+    expect(descriptionsInList()).toEqual(['Dinner', 'Taxi']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete Dinner' }));
+  });
+
+  it('F4.AC11 Escape closes the dialog, makes no delete call and keeps the expense listed', async () => {
+    const user = userEvent.setup();
+    render(<ExpensesSection tripId={TRIP_ID} />);
+
+    await openDeleteFor(user, 'Dinner');
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deleteExpenseMock).not.toHaveBeenCalled();
+    expect(descriptionsInList()).toEqual(['Dinner', 'Taxi']);
+  });
+
+  it('F4.AC11 a server error keeps the dialog open with the message and the expense stays listed', async () => {
+    const user = userEvent.setup();
+    deleteExpenseMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ExpensesSection tripId={TRIP_ID} />);
+
+    const dialog = await openDeleteFor(user, 'Dinner');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete expense' }));
+
+    expect(await within(dialog).findByText("Couldn't delete the expense. Please try again.")).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(descriptionsInList()).toEqual(['Dinner', 'Taxi']);
+  });
+
+  it('F4.AC13 a not-found delete shows the “Dinner” is no longer on this trip. notice, refreshes the list and drops the row', async () => {
+    const user = userEvent.setup();
+    deleteExpenseMock.mockResolvedValue('not-found');
+    listExpensesMock
+      .mockResolvedValueOnce([DINNER, TAXI])
+      .mockResolvedValueOnce([TAXI]);
+    render(<ExpensesSection tripId={TRIP_ID} />);
+
+    const dialog = await openDeleteFor(user, 'Dinner');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete expense' }));
+
+    expect((await screen.findByRole('status')).textContent).toBe('“Dinner” is no longer on this trip.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(descriptionsInList()).toEqual(['Taxi']));
+    expect(listExpensesMock).toHaveBeenCalledTimes(2);
   });
 });

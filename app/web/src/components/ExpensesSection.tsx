@@ -4,6 +4,12 @@ import { listPeople, type Person } from '../api/people';
 import { ApiError } from '../api/client';
 import { copy } from '../copy';
 import { checkAmount, checkDescription, checkSharers, formatCents } from '../expenses/expenseInput';
+import { DeleteExpenseDialog } from './DeleteExpenseDialog';
+
+// Notices after a delete (F4 States & errors). Added in F4.T7 (new copy, for review).
+// copy.ts is outside this task's file list, so the strings are kept here.
+const deletedNotice = (description: string) => `“${description}” deleted.`;
+const goneNotice = (description: string) => `“${description}” is no longer on this trip.`;
 
 type ListState =
   | { kind: 'loading' }
@@ -40,7 +46,7 @@ export interface ExpensesSectionProps {
 // Expenses section of the trip page (F4.R1, F4.R8, F4.R9). The list shows expenses in the order the
 // server returns them, newest first. The add form checks each field for instant feedback (F4.R2 to
 // F4.R5), and the server checks again. A guard ref stops a second request while one is running
-// (double click). Deleting is added later (F4.T7).
+// (double click). Deleting goes through a confirmation dialog (F4.R10, F4.AC11, F4.AC13).
 export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: ExpensesSectionProps) {
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -66,6 +72,10 @@ export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: Expenses
   const [busy, setBusy] = useState(false);
   // The status notice after a valid add (F4 States & errors).
   const [notice, setNotice] = useState<string | null>(null);
+  // The expense whose delete dialog is open, or null when no dialog is open.
+  const [deleting, setDeleting] = useState<Expense | null>(null);
+  // The Delete button of each row, so focus can return to it when the dialog closes (accessibility).
+  const deleteButtons = useRef<Map<number, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
     let active = true;
@@ -135,6 +145,36 @@ export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: Expenses
     setErrors({});
     setFormError(null);
     setFormOpen(false);
+  }
+
+  function openDelete(expense: Expense) {
+    setNotice(null);
+    setDeleting(expense);
+  }
+
+  // Closing without deleting returns focus to that expense's Delete button (accessibility).
+  function closeDelete() {
+    const expense = deleting;
+    setDeleting(null);
+    if (expense !== null) deleteButtons.current.get(expense.id)?.focus();
+  }
+
+  // F4.AC11: the dialog closes, the expense leaves the list, and the notice names it.
+  function handleDeleted(expense: Expense) {
+    setDeleting(null);
+    setState((current) =>
+      current.kind === 'loaded'
+        ? { ...current, expenses: current.expenses.filter((item) => item.id !== expense.id) }
+        : current,
+    );
+    setNotice(deletedNotice(expense.description));
+  }
+
+  // F4 States & errors: the expense is already gone, so the dialog closes, the list refreshes and the notice says so.
+  function handleDeleteNotFound(expense: Expense) {
+    setDeleting(null);
+    setNotice(goneNotice(expense.description));
+    setAttempt((n) => n + 1);
   }
 
   function toggleSharer(personId: number) {
@@ -337,12 +377,31 @@ export function ExpensesSection({ tripId, onSessionEnded, onTripGone }: Expenses
                   <span>{formatCents(expense.amountCents)}</span>{' '}
                   <span>{copy.expensePaidBy(expense.payer.name)}</span>{' '}
                   <span>{copy.expenseSharedBy(expense.participants.length)}</span>{' '}
-                  <button type="button" aria-label={copy.deleteExpenseLabel(expense.description)}>
+                  <button
+                    type="button"
+                    aria-label={copy.deleteExpenseLabel(expense.description)}
+                    onClick={() => openDelete(expense)}
+                    ref={(element) => {
+                      if (element) deleteButtons.current.set(expense.id, element);
+                      else deleteButtons.current.delete(expense.id);
+                    }}
+                  >
                     {copy.deleteExpense}
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {deleting !== null && (
+            <DeleteExpenseDialog
+              tripId={tripId}
+              expenseId={deleting.id}
+              expenseDescription={deleting.description}
+              onCancel={closeDelete}
+              onDeleted={() => handleDeleted(deleting)}
+              onNotFound={() => handleDeleteNotFound(deleting)}
+              onSessionEnded={() => onSessionEnded?.()}
+            />
           )}
         </>
       )}
