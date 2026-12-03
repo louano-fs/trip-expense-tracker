@@ -117,7 +117,7 @@ export function removePerson(
     if (person === undefined) {
       return { ok: false, reason: 'not-found' };
     }
-    if (deps.store.isPersonInUse(input.personId)) {
+    if (deps.store.isPersonInUse(input.personId, input.ownerId)) {
       return { ok: false, status: 409, message: IN_USE };
     }
     deps.store.deletePerson(input.personId, input.tripId, input.ownerId);

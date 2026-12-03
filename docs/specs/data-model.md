@@ -1,6 +1,6 @@
 # Data model
 
-_Kept up to date with the migrations in `app/api/src/db/migrations/`. Last updated with F3.T2._
+_Kept up to date with the migrations in `app/api/src/db/migrations/`. Last updated with F4.T2._
 
 Database: SQLite, one file, foreign keys on (`PRAGMA foreign_keys = ON`), WAL journal mode.
 Times are stored as UTC ISO 8601 text (for example `2026-11-24T10:00:00.000Z`).
@@ -68,9 +68,36 @@ Rule for later migrations: every child table added in F3 to F6 references `trips
 
 Indexes: `people_trip_name_key` is a `UNIQUE` index on `people (trip_id, name_key)`. It stops two people on one trip with the same name, ignoring case (F3.R3). A violation is mapped to `DuplicatePersonError`. `people_trip_id_idx` is on `(trip_id)`.
 
-Cascade: every table that refers to a person or a trip cascades on delete. A person is removed with its trip (F3.R9). F4 and F6 tables that refer to `people.id` or `trips.id` must use `ON DELETE CASCADE` too.
+Cascade: every table that refers to a trip cascades on delete, and a person is removed with its trip (F3.R9). Tables that refer to `people.id` do not cascade from `people`: expense payers and participants (F4.R12) do not, so the in-use check stops a person in an expense being removed. F4 and F6 tables that refer to `trips.id` must use `ON DELETE CASCADE` too.
 
-In-use check (F3.R7): `usageChecks` in `repositories/people.ts` is a list of checks that each return true when a person is used. It is empty for now, so nobody is in use. F4 (expenses) and F6 (payments) add their checks to this list when they add their tables.
+In-use check (F3.R7): `usageChecks` in `repositories/people.ts` is a list of checks that each return true when a person is used. F4 (expenses) adds `expenseUsesPerson`; F6 (payments) adds its check when it adds its tables.
+
+## Migration `004-expenses` (F4)
+
+Amounts are whole cents in `INTEGER` columns. Times are UTC ISO 8601 text.
+
+### `expenses`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key `AUTOINCREMENT` | Row id; never reused, so the stored order stays stable |
+| `trip_id` | INTEGER, not null, FK to `trips.id` | `ON DELETE CASCADE` (F4.R11); indexed (`expenses_trip_id_idx`) |
+| `description` | TEXT, not null | Trimmed and checked by the service (F4.R1) |
+| `amount_cents` | INTEGER, not null | `CHECK (amount_cents > 0)` (F4.R3) |
+| `payer_id` | INTEGER, not null, FK to `people.id` | No cascade (F4.R12); a person in an expense cannot be deleted by the database |
+| `created_at` | TEXT, not null | UTC ISO 8601, supplied by the caller's clock; no default. Listing order is `created_at` DESC, then `id` DESC (F4.R9) |
+
+### `expense_participants`
+| Column | Type | Notes |
+|---|---|---|
+| `expense_id` | INTEGER, not null, FK to `expenses.id` | `ON DELETE CASCADE` (F4.R10); part of the primary key |
+| `person_id` | INTEGER, not null, FK to `people.id` | No cascade (F4.R12); indexed (`expense_participants_person_id_idx`) |
+| `share_cents` | INTEGER, not null | `CHECK (share_cents >= 0)` (F4.R3) |
+
+Primary key: `(expense_id, person_id)`, so a person has at most one share in an expense.
+
+Cascade (F4.R11): expenses cascade from `trips.id`, and shares cascade from `expenses.id`. Deleting a trip deletes its expenses and their shares in one transaction. Payers and participants do not cascade from `people`; the in-use check (F4.R12) stops a person in an expense being removed.
+
+In-use check (F4.R12): `expenseUsesPerson(db, personId, ownerId)` in `repositories/people.ts` returns true when the person is the payer of an expense or a participant in one, on a trip the owner has. Both halves join `trips` and filter on `owner_id`, with parameters only. It is registered in `usageChecks`, and `UsageCheck` takes the owner ID as its last argument (F3.R7, F4.AC13).
 
 ## Repositories
 Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders only:
@@ -78,4 +105,5 @@ Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders
 - `sessions.ts`: `insertSession`, `findSessionByHash`, `deleteSession`.
 - `throttle.ts`: `getThrottle`, `saveThrottle`, `clearThrottle`.
 - `trips.ts`: `insertTrip`, `listTripsByOwner`, `findTripForOwner`, `deleteTripById`. The list and find functions always filter by `owner_id`.
-- `people.ts`: `insertPerson` (throws `DuplicatePersonError` on a unique violation of `people_trip_name_key`), `listPeopleByTrip`, `findPersonOnTrip`, `deletePersonById`, `isPersonInUse` (runs `usageChecks`). The list and find functions filter by `trip_id`; ownership is checked through the trip.
+- `people.ts`: `insertPerson` (throws `DuplicatePersonError` on a unique violation of `people_trip_name_key`), `listPeopleByTrip`, `findPersonOnTrip`, `deletePersonById`, `isPersonInUse(db, personId, ownerId)` (runs `usageChecks`), `expenseUsesPerson(db, personId, ownerId)` (F4 usage check, owner-filtered through `trips`). The list and find functions filter by `trip_id`; ownership is checked through the trip.
+- `expenses.ts`: `insertExpense` and `insertShare` (both write only through a join to `trips` on `owner_id`), `listExpensesByTrip` (newest first, with payer name and shares), `findExpenseOnTrip`, `deleteExpenseById`. Every query filters by `owner_id` through `trips`.

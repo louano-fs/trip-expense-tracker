@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DuplicatePersonError,
   deletePersonById,
+  expenseUsesPerson,
   findPersonOnTrip,
   insertPerson,
   isPersonInUse,
@@ -305,11 +306,59 @@ describe('F3.R9 deletePersonById repository', () => {
   });
 });
 
+describe('F4.AC12 expense usage check', () => {
+  it('F4.AC12 expenseUsesPerson sends the person ID and owner ID twice, checks payers and participants, and is false when no row is found', () => {
+    const db = new FakeDb();
+
+    expect(expenseUsesPerson(db, PERSON_ID, OWNER_ID)).toBe(false);
+
+    expectParameterised(db.lastCall(), [PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+    expect(db.lastCall().sql).toContain('FROM expenses e JOIN trips t ON t.id = e.trip_id WHERE e.payer_id = ? AND t.owner_id = ?');
+    expect(db.lastCall().sql).toContain('FROM expense_participants ep JOIN expenses e ON e.id = ep.expense_id JOIN trips t ON t.id = e.trip_id WHERE ep.person_id = ? AND t.owner_id = ?');
+
+    db.rows = [{ 1: 1 }];
+    expect(expenseUsesPerson(db, PERSON_ID, OWNER_ID)).toBe(true);
+  });
+
+  it('F4.AC12 expenseUsesPerson joins trips in both halves and filters each half by the owner ID', () => {
+    const db = new FakeDb();
+
+    expenseUsesPerson(db, PERSON_ID, OWNER_ID);
+
+    const [payerHalf, participantHalf] = db.lastCall().sql.split('UNION');
+    expect(payerHalf).toContain('JOIN trips t ON t.id = e.trip_id');
+    expect(payerHalf).toContain('t.owner_id = ?');
+    expect(participantHalf).toContain('JOIN trips t ON t.id = e.trip_id');
+    expect(participantHalf).toContain('t.owner_id = ?');
+  });
+
+  it('F4.AC12 expenseUsesPerson sends the owner ID as a parameter in both halves, not in the SQL text', () => {
+    const db = new FakeDb();
+    const otherOwner = 99;
+
+    expenseUsesPerson(db, PERSON_ID, otherOwner);
+
+    expect(db.lastCall().params).toEqual([PERSON_ID, otherOwner, PERSON_ID, otherOwner]);
+    expect(db.lastCall().sql).not.toContain(String(otherOwner));
+  });
+
+  it('F4.AC12 isPersonInUse reports true when the registered expense check finds a row, and false when it finds none', () => {
+    const db = new FakeDb();
+
+    expect(isPersonInUse(db, PERSON_ID, OWNER_ID)).toBe(false);
+    expect(db.calls).toHaveLength(1);
+    expectParameterised(db.lastCall(), [PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+
+    db.rows = [{ 1: 1 }];
+    expect(isPersonInUse(db, PERSON_ID, OWNER_ID)).toBe(true);
+  });
+});
+
 describe('F3.AC8 in-use check (base case)', () => {
   it('F3.AC8 isPersonInUse returns false when no usage checks are registered', () => {
     const db = new FakeDb();
 
-    expect(isPersonInUse(db, PERSON_ID)).toBe(false);
+    expect(isPersonInUseBy([], db, PERSON_ID, OWNER_ID)).toBe(false);
     expect(db.calls).toHaveLength(0);
   });
 
@@ -318,18 +367,18 @@ describe('F3.AC8 in-use check (base case)', () => {
     const unused: UsageCheck = () => false;
     const used: UsageCheck = () => true;
 
-    expect(isPersonInUseBy([unused, used], db, PERSON_ID)).toBe(true);
+    expect(isPersonInUseBy([unused, used], db, PERSON_ID, OWNER_ID)).toBe(true);
   });
 
-  it('F3.AC8 isPersonInUseBy passes the database and person ID to each check and returns false when none match', () => {
+  it('F3.AC8 isPersonInUseBy passes the database, person ID and owner ID to each check', () => {
     const db = new FakeDb();
-    const seen: Array<{ db: Db; personId: number }> = [];
-    const check: UsageCheck = (checkDb, personId) => {
-      seen.push({ db: checkDb, personId });
+    const seen: Array<{ db: Db; personId: number; ownerId: number }> = [];
+    const check: UsageCheck = (checkDb, personId, ownerId) => {
+      seen.push({ db: checkDb, personId, ownerId });
       return false;
     };
 
-    expect(isPersonInUseBy([check], db, PERSON_ID)).toBe(false);
-    expect(seen).toEqual([{ db, personId: PERSON_ID }]);
+    expect(isPersonInUseBy([check], db, PERSON_ID, OWNER_ID)).toBe(false);
+    expect(seen).toEqual([{ db, personId: PERSON_ID, ownerId: OWNER_ID }]);
   });
 });

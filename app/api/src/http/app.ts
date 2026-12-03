@@ -10,6 +10,7 @@ import {
   type TripRouteDeps,
 } from './routes/trips.ts';
 import { peopleRouter, type PeopleRouteDeps } from './routes/people.ts';
+import { expensesRouter, type ExpenseRouteDeps } from './routes/expenses.ts';
 
 export interface AppDeps {
   auth: AuthRouteDeps;
@@ -17,6 +18,8 @@ export interface AppDeps {
   trips: TripRouteDeps;
   /** The session store, clock and people service for the people routes (F3.R8). */
   people: PeopleRouteDeps;
+  /** The session store, clock and expense service for the expense routes (F4.R13). */
+  expenses: ExpenseRouteDeps;
   logger: ErrorLogger;
 }
 
@@ -35,6 +38,8 @@ export function createApp(deps: AppDeps): Express {
   app.delete('/api/trips/:id', deleteTripHandler(deps.trips));
   // People routes: each runs the login gate before any people data is read (F3.AC10).
   app.use(peopleRouter(deps.people));
+  // Expense routes: each runs the login gate before any expense data is read (F4.AC15).
+  app.use(expensesRouter(deps.expenses));
 
   // Must come last so it catches errors from every route above (project rules: no swallowed errors).
   app.use(createErrorHandler(deps.logger));

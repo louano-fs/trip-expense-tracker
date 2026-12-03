@@ -325,3 +325,88 @@ describe('F3 People section', () => {
     expect((screen.getByRole('button', { name: 'Add person' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+// onPeopleChanged tells the trip page when the people change, so the Expenses section can update (F4.R5, F4.R8).
+describe('F4 People section notifies the trip page', () => {
+  beforeEach(() => {
+    listPeopleMock.mockReset();
+    addPersonMock.mockReset();
+    removePersonMock.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('F4.AC9 onPeopleChanged is called once after the first person is added', async () => {
+    const user = userEvent.setup();
+    const onPeopleChanged = vi.fn();
+    listPeopleMock.mockResolvedValue([]);
+    addPersonMock.mockResolvedValue({ ok: true, person: { id: 1, name: 'Sam' } });
+    render(<PeopleSection tripId={TRIP_ID} onPeopleChanged={onPeopleChanged} />);
+
+    await user.type(await screen.findByLabelText('Name'), 'Sam{Enter}');
+
+    expect(await screen.findByText('Sam')).toBeTruthy();
+    expect(onPeopleChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('F4.R5 onPeopleChanged is called once after a person is removed', async () => {
+    const user = userEvent.setup();
+    const onPeopleChanged = vi.fn();
+    listPeopleMock.mockResolvedValue([
+      { id: 1, name: 'Ann' },
+      { id: 2, name: 'Sam' },
+    ]);
+    removePersonMock.mockResolvedValue('removed');
+    render(<PeopleSection tripId={TRIP_ID} onPeopleChanged={onPeopleChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove Sam?' })).getByRole('button', { name: 'Remove' }));
+
+    expect((await screen.findByRole('status')).textContent).toBe('Sam removed from the trip.');
+    expect(onPeopleChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('F4.R8 onPeopleChanged is not called when the add fails', async () => {
+    const user = userEvent.setup();
+    const onPeopleChanged = vi.fn();
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Sam' }]);
+    addPersonMock.mockResolvedValue({
+      ok: false,
+      field: 'name',
+      message: 'Someone with this name is already on this trip.',
+    });
+    render(<PeopleSection tripId={TRIP_ID} onPeopleChanged={onPeopleChanged} />);
+
+    await user.type(await screen.findByLabelText('Name'), 'sam{Enter}');
+
+    expect(await screen.findByText('Someone with this name is already on this trip.')).toBeTruthy();
+    expect(onPeopleChanged).not.toHaveBeenCalled();
+  });
+
+  it('F4.R8 onPeopleChanged is not called on the first load', async () => {
+    const onPeopleChanged = vi.fn();
+    listPeopleMock.mockResolvedValue([{ id: 1, name: 'Ann' }]);
+    render(<PeopleSection tripId={TRIP_ID} onPeopleChanged={onPeopleChanged} />);
+
+    expect(await screen.findByText('Ann')).toBeTruthy();
+    expect(onPeopleChanged).not.toHaveBeenCalled();
+  });
+
+  it('F4.R8 onPeopleChanged is called when the list reloads after its first load', async () => {
+    const user = userEvent.setup();
+    const onPeopleChanged = vi.fn();
+    listPeopleMock
+      .mockResolvedValueOnce([{ id: 2, name: 'Sam' }])
+      .mockResolvedValueOnce([]);
+    removePersonMock.mockResolvedValue('not-found');
+    render(<PeopleSection tripId={TRIP_ID} onPeopleChanged={onPeopleChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove Sam?' })).getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(listPeopleMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onPeopleChanged).toHaveBeenCalledTimes(1));
+  });
+});

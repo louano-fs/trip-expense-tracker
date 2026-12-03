@@ -16,6 +16,8 @@ class FakePersonStore implements PersonStore {
   deleteCalls: { id: number; tripId: number; inTransaction: boolean }[] = [];
   /** Scripted answer for isPersonInUse: the IDs listed here count as in use (F3.R7). */
   inUseIds = new Set<number>();
+  /** Each isPersonInUse call, so tests can check the owner ID is passed (F4.AC12). */
+  inUseCalls: { personId: number; ownerId: number }[] = [];
   private inTransaction = false;
   private nextId: number;
 
@@ -55,7 +57,8 @@ class FakePersonStore implements PersonStore {
     return this.rows.length < before;
   }
 
-  isPersonInUse(personId: number): boolean {
+  isPersonInUse(personId: number, ownerId: number): boolean {
+    this.inUseCalls.push({ personId, ownerId });
     return this.inUseIds.has(personId);
   }
 
@@ -321,6 +324,15 @@ describe('F3.AC8 removing a person who is in use', () => {
     expect(result).toEqual({ ok: false, status: 409, message: IN_USE });
     expect(store.deleteCalls).toEqual([]);
     expect(store.rows.map((row) => row.id)).toEqual([1]);
+  });
+
+  it('F4.AC12 removePerson passes the owner ID to the in-use check', () => {
+    const store = new FakePersonStore([
+      { id: 1, tripId: TRIP_A, name: 'Sam', createdAt: T_NOON },
+    ]);
+    removePerson({ ownerId: USER_A, tripId: TRIP_A, personId: 1 }, depsFor(store, seededTrips()));
+
+    expect(store.inUseCalls).toEqual([{ personId: 1, ownerId: USER_A }]);
   });
 });
 

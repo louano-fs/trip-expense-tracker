@@ -146,6 +146,53 @@ Request: none.
 
 Until the expense and payment features exist, no person is in use, so every removal returns `204` (F3.R7).
 
+## Expenses (F4)
+
+Every expense endpoint needs a live session (F1.R10) and works on one trip the logged-in user owns (F4.R13). A trip that is missing or belongs to another user, and an expense ID that is not on that trip, get the same `404` with no data. Amounts are whole cents (integers), and the amount is typed as a decimal string in the request (F4.R3). Responses contain no `owner_id` and no data about other users (F4.R14, F4.AC17). There is no endpoint to edit an expense; an expense is changed only by deleting it (F4.R16).
+
+### Logged-out expense requests (F1.R10, F4.AC15)
+Every expense endpoint, called with no cookie or an expired session, returns the same `401` as the trip endpoints (see "Logged-out trip requests" above). The 401 body never contains expense data.
+
+### Expense shape
+Each expense in a response is:
+`{ "id": number, "description": string, "amountCents": number, "payer": { "id": number, "name": string }, "participants": [{ "id": number, "name": string, "shareCents": number }], "createdAt": string }`
+
+`createdAt` is UTC, ISO 8601. The shares add up to `amountCents` (F4.R7).
+
+### GET /api/trips/:id/expenses
+The trip's expenses, newest first (F4.R9).
+
+| Status | When | Body |
+|---|---|---|
+| 200 | Trip exists and the user owns it | `{ "expenses": [expense] }`; an empty array when there are none |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }` (the same body in every case) |
+
+### POST /api/trips/:id/expenses
+Adds an expense to a trip the user owns (F4.R1, F4.R8, F4.R13).
+
+Request: `{ "description": string, "amount": string, "payerId": number, "participantIds": [number] }`. `amount` is the typed decimal, for example `"12"`, `"12.5"` or `"12.50"`. The payer and every participant must be people on this trip, and at least one participant is needed (F4.R5).
+
+| Status | When | Body |
+|---|---|---|
+| 201 | Every field is valid and the payer and participants are on the trip | `{ "expense": expense }` |
+| 400 | Description, amount, payer or participants invalid, or a payer or participant not on this trip | `{ "field": "description" \| "amount" \| "payerId" \| "participantIds", "message": string }`; no expense is saved |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }`; no expense is saved |
+
+A field that is missing or of the wrong type (for example a `payerId` that is not a whole number, or a `participantIds` list with a non-number in it) is treated as empty, so the `400` names that field with the same message as an empty value. The messages are the ones in the F4 feature spec ("States & errors").
+
+### DELETE /api/trips/:id/expenses/:expenseId
+Deletes an expense on a trip the user owns, with its shares, in one transaction (F4.R10, F4.R13). The web app asks the user to confirm first (F4.R10).
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 204 | Trip and expense exist, the user owns the trip, and the expense is on that trip; the expense and its shares are removed | No body |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip or expense does not exist, the trip belongs to another user, or the expense is not on this trip; nothing changes | `{ "error": "Not found" }` (the same body in every case) |
+
 ## Errors
 
 Unexpected failures return `500` with `{ "error": "Something went wrong. Please try again." }`. The request body and cookies are never logged.

@@ -56,6 +56,40 @@ export const copy = {
   remove: 'Remove',
   // Accessible name of the Remove button on a row, for example "Remove Sam".
   removePersonLabel: (name: string) => `Remove ${name}`,
+  // Added in F4.T6 for the Expenses section and the add form (new copy, for review).
+  // Wording from docs/specs/features/F4-expenses.md "States & errors" and "User flow & screens".
+  expensesHeading: 'Expenses',
+  expensesLoading: 'Loading expenses…',
+  expensesLoadFailed: "Couldn't load expenses.",
+  expensesEmpty: 'No expenses yet. Add the first shared cost on this trip.',
+  expensesNoPeople: 'Add people to this trip before recording an expense.',
+  goToPeople: 'Go to People',
+  addExpense: 'Add expense',
+  addExpenseBusy: 'Adding expense...',
+  cancel: 'Cancel',
+  expenseDescriptionLabel: 'Description',
+  expenseAmountLabel: 'Amount',
+  expensePayerLabel: 'Paid by',
+  expensePayerPlaceholder: 'Choose a person',
+  expenseSharersLegend: 'Shared by',
+  expenseDescriptionEmpty: 'Enter a description.',
+  expenseDescriptionTooLong: 'Description must be 100 characters or fewer.',
+  expenseAmountEmpty: 'Enter an amount.',
+  expenseAmountFormat: 'Enter an amount like 12 or 12.50, without commas.',
+  expenseAmountNotPositive: 'Amount must be more than zero.',
+  expenseAmountTooLarge: 'Amount is too large.',
+  expensePayerEmpty: 'Choose who paid.',
+  expenseSharersEmpty: 'Choose at least one person to share this.',
+  // Form-level alert when the server refuses a payer or sharer removed in another tab (F4.AC14).
+  expensePersonNoLongerOnTrip: 'One of these people is no longer on this trip. Check the list and try again.',
+  // Notice after a valid add, naming the expense, for example "“Dinner” added.".
+  expenseAdded: (description: string) => `“${description}” added.`,
+  // Row text, for example "Paid by Sam" and "Shared by 3 people" or "Shared by 1 person".
+  expensePaidBy: (name: string) => `Paid by ${name}`,
+  expenseSharedBy: (count: number) => (count === 1 ? 'Shared by 1 person' : `Shared by ${count} people`),
+  deleteExpense: 'Delete',
+  // Accessible name of the Delete button on a row, for example "Delete dinner".
+  deleteExpenseLabel: (description: string) => `Delete ${description}`,
 } as const;
 
 // Builds the throttle message. The wait is rounded up, as the spec requires:
