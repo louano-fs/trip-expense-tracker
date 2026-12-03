@@ -196,22 +196,30 @@ describe('F3.AC9 findPersonOnTrip repository', () => {
 });
 
 describe('F3.R9 deletePersonById repository', () => {
-  it('F3.R9 deletePersonById uses a ? placeholder and passes the person ID as a parameter', () => {
+  it('F3.R9 deletePersonById uses ? placeholders and passes the person and trip IDs as parameters', () => {
     const db = new FakeDb();
 
-    deletePersonById(db, PERSON_ID);
+    deletePersonById(db, PERSON_ID, TRIP_ID);
 
-    expectParameterised(db.lastCall(), [PERSON_ID]);
-    expect(db.lastCall().sql).toContain('DELETE FROM people WHERE id = ?');
+    expectParameterised(db.lastCall(), [PERSON_ID, TRIP_ID]);
+    expect(db.lastCall().sql).toContain('DELETE FROM people WHERE id = ? AND trip_id = ?');
+  });
+
+  it('F3.AC9 deletePersonById filters by trip, so a person on another trip is not deleted', () => {
+    const db = new FakeDb();
+    db.runResult = { changes: 0, lastInsertRowid: 0 };
+
+    expect(deletePersonById(db, PERSON_ID, OTHER_TRIP_ID)).toBe(false);
+    expect(db.lastCall().params).toEqual([PERSON_ID, OTHER_TRIP_ID]);
   });
 
   it('F3.R9 deletePersonById returns true when a row was removed and false when none matched', () => {
     const db = new FakeDb();
     db.runResult = { changes: 1, lastInsertRowid: 0 };
-    expect(deletePersonById(db, PERSON_ID)).toBe(true);
+    expect(deletePersonById(db, PERSON_ID, TRIP_ID)).toBe(true);
 
     db.runResult = { changes: 0, lastInsertRowid: 0 };
-    expect(deletePersonById(db, PERSON_ID)).toBe(false);
+    expect(deletePersonById(db, PERSON_ID, TRIP_ID)).toBe(false);
   });
 });
 

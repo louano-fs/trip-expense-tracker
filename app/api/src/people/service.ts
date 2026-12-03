@@ -113,7 +113,7 @@ export function removePerson(
     if (deps.store.isPersonInUse(input.personId)) {
       return { ok: false, status: 409, message: IN_USE };
     }
-    deps.store.deletePerson(input.personId);
+    deps.store.deletePerson(input.personId, input.tripId);
     return { ok: true };
   });
 }

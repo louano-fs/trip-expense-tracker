@@ -98,9 +98,13 @@ export function findPersonOnTrip(
   return mapPerson(row);
 }
 
-/** Deletes one person by ID. The caller checks ownership and in-use first. Returns true when a row was removed. */
-export function deletePersonById(db: Db, personId: number): boolean {
-  const result = db.run('DELETE FROM people WHERE id = ?', [personId]);
+/**
+ * Deletes one person by ID, only if they are on the given trip (F3.R8, F3.AC9). The trip ID is part of
+ * the WHERE clause, so a person on another trip is never deleted even if the ID is passed in. The caller
+ * checks ownership and in-use first. Returns true when a row was removed.
+ */
+export function deletePersonById(db: Db, personId: number, tripId: number): boolean {
+  const result = db.run('DELETE FROM people WHERE id = ? AND trip_id = ?', [personId, tripId]);
   return result.changes > 0;
 }
 

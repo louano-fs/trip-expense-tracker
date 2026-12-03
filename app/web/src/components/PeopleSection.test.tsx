@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { addPerson, listPeople, removePerson } from '../api/people';
 import { ApiError } from '../api/client';
@@ -223,6 +223,54 @@ describe('F3 People section', () => {
     expect((within(dialog).getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
     expect(namesInList()).toEqual(['Ann', 'Sam']);
+  });
+
+  it('F2.AC9 a 401 on the list calls onSessionEnded and shows no failure message', async () => {
+    const onSessionEnded = vi.fn();
+    listPeopleMock.mockRejectedValue(new ApiError(401, 'Unauthorized', null, null));
+    render(<PeopleSection tripId={TRIP_ID} onSessionEnded={onSessionEnded} />);
+
+    await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('F2.AC12 a 404 on the list calls onTripGone so the trip page shows not-found', async () => {
+    const onTripGone = vi.fn();
+    listPeopleMock.mockRejectedValue(new ApiError(404, 'Not found', null, null));
+    render(<PeopleSection tripId={TRIP_ID} onTripGone={onTripGone} />);
+
+    await waitFor(() => expect(onTripGone).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('F2.AC9 a 401 on remove calls onSessionEnded and does not show "Couldn\'t remove"', async () => {
+    const user = userEvent.setup();
+    const onSessionEnded = vi.fn();
+    listPeopleMock.mockResolvedValue([{ id: 2, name: 'Sam' }]);
+    removePersonMock.mockRejectedValue(new ApiError(401, 'Unauthorized', null, null));
+    render(<PeopleSection tripId={TRIP_ID} onSessionEnded={onSessionEnded} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove Sam?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Couldn't remove Sam. Please try again.")).toBeNull();
+  });
+
+  it('F3.AC7 a 404 on remove refreshes the list, and a 404 on that refresh calls onTripGone', async () => {
+    const user = userEvent.setup();
+    const onTripGone = vi.fn();
+    listPeopleMock
+      .mockResolvedValueOnce([{ id: 2, name: 'Sam' }])
+      .mockRejectedValueOnce(new ApiError(404, 'Not found', null, null));
+    removePersonMock.mockResolvedValue('not-found');
+    render(<PeopleSection tripId={TRIP_ID} onTripGone={onTripGone} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove Sam?' })).getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(onTripGone).toHaveBeenCalledTimes(1));
   });
 
   it('F3.AC5 shows "Loading people…" while the list loads', () => {

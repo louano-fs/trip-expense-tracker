@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { addPerson, listPeople, type Person } from '../api/people';
+import { ApiError } from '../api/client';
 import { copy } from '../copy';
 import { checkPersonName } from '../people/personName';
 import { RemovePersonDialog } from './RemovePersonDialog';
@@ -17,13 +18,17 @@ const goneNotice = (name: string) => `${name} is no longer on this trip.`;
 export interface PeopleSectionProps {
   /** The trip whose people are shown and added to. */
   tripId: number;
+  /** Called when a people request gets 401: the session ended, so the parent goes to Log in (F1.R9, F2.AC9). */
+  onSessionEnded?: () => void;
+  /** Called when a people request gets 404 for the trip: the trip is gone, so the parent shows the F2 not-found state (F3 States). */
+  onTripGone?: () => void;
 }
 
 // People section of the trip page (F3.R1 to F3.R4). The list shows people in the order the
 // server returns them (F3.R4), and the add form checks the name for instant feedback
 // (F3.R2). The server checks it again and its 409 for a duplicate shows under the field
 // (F3.R3). A guard ref stops a second request while one is running (double click).
-export function PeopleSection({ tripId }: PeopleSectionProps) {
+export function PeopleSection({ tripId, onSessionEnded, onTripGone }: PeopleSectionProps) {
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -53,14 +58,30 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
         }
         setState({ kind: 'loaded', people });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
+        if (handleRequestError(error)) return;
         setState({ kind: 'failed' });
       });
     return () => {
       active = false;
     };
   }, [tripId, attempt]);
+
+  // A 401 ends the session and a 404 means the trip is gone. Both are handled by the parent, so the
+  // section shows nothing of its own for them. Returns true when the error was one of those two.
+  function handleRequestError(error: unknown): boolean {
+    if (!(error instanceof ApiError)) return false;
+    if (error.status === 401) {
+      onSessionEnded?.();
+      return true;
+    }
+    if (error.status === 404) {
+      onTripGone?.();
+      return true;
+    }
+    return false;
+  }
 
   // After a failed load, focus stays on "Try again" so keyboard users can retry.
   useEffect(() => {
@@ -134,10 +155,12 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
       // F3.AC4: the server's message shows under the field, and the typed name is kept.
       setNameError(result.message);
       inputRef.current?.focus();
-    } catch {
-      // Network or server error. The typed name is kept.
-      setFormError(copy.genericError);
-      inputRef.current?.focus();
+    } catch (error: unknown) {
+      // 401 and 404 go to the parent (F2.AC9, F2.AC12). Other errors are a network or server error, and the typed name is kept.
+      if (!handleRequestError(error)) {
+        setFormError(copy.genericError);
+        inputRef.current?.focus();
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -208,6 +231,7 @@ export function PeopleSection({ tripId }: PeopleSectionProps) {
               onCancel={closeRemove}
               onRemoved={() => handleRemoved(removing)}
               onNotFound={() => handleNotFound(removing)}
+              onSessionEnded={() => onSessionEnded?.()}
             />
           )}
         </>

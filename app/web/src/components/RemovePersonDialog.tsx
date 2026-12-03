@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { removePerson, type RemovePersonResult } from '../api/people';
+import { ApiError } from '../api/client';
 
 // Copy for the remove person dialog (F3.R5, F3.R6). Added in F3.T7 (new copy, for review).
 // copy.ts is outside this task's file list, so the strings are kept here.
@@ -23,6 +24,8 @@ export interface RemovePersonDialogProps {
   onRemoved: () => void;
   /** Called when the person is already gone from the trip (F3 States). The parent closes the dialog, refreshes the list and shows the notice. */
   onNotFound: () => void;
+  /** Called when the request gets 401: the session ended, so the parent goes to Log in (F2.AC9). */
+  onSessionEnded?: () => void;
 }
 
 // Confirmation dialog for removing a person from a trip (F3.R5, F3.R6, F3.AC7, F3.AC8, F3.AC9).
@@ -36,6 +39,7 @@ export function RemovePersonDialog({
   onCancel,
   onRemoved,
   onNotFound,
+  onSessionEnded,
 }: RemovePersonDialogProps) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -84,7 +88,12 @@ export function RemovePersonDialog({
     let result: RemovePersonResult;
     try {
       result = await removePerson(tripId, personId);
-    } catch {
+    } catch (error: unknown) {
+      // The session ended: the parent goes to Log in (F2.AC9).
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionEnded?.();
+        return;
+      }
       // Server or network error (F3 States & errors). The person stays listed, and the dialog stays open.
       inFlight.current = false;
       setBusy(false);

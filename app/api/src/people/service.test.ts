@@ -13,7 +13,7 @@ class FakePersonStore implements PersonStore {
   rows: StoredPerson[];
   insertCalls = 0;
   transactionCalls = 0;
-  deleteCalls: { id: number; inTransaction: boolean }[] = [];
+  deleteCalls: { id: number; tripId: number; inTransaction: boolean }[] = [];
   /** Scripted answer for isPersonInUse: the IDs listed here count as in use (F3.R7). */
   inUseIds = new Set<number>();
   private inTransaction = false;
@@ -47,10 +47,10 @@ class FakePersonStore implements PersonStore {
     return row === undefined ? undefined : { ...row };
   }
 
-  deletePerson(personId: number): boolean {
-    this.deleteCalls.push({ id: personId, inTransaction: this.inTransaction });
+  deletePerson(personId: number, tripId: number): boolean {
+    this.deleteCalls.push({ id: personId, tripId, inTransaction: this.inTransaction });
     const before = this.rows.length;
-    this.rows = this.rows.filter((row) => row.id !== personId);
+    this.rows = this.rows.filter((row) => !(row.id === personId && row.tripId === tripId));
     return this.rows.length < before;
   }
 
@@ -256,8 +256,17 @@ describe('F3.AC7 removing a person who is not in use', () => {
 
     expect(result).toEqual({ ok: true });
     expect(store.rows).toEqual([]);
-    expect(store.deleteCalls).toEqual([{ id: 1, inTransaction: true }]);
+    expect(store.deleteCalls).toEqual([{ id: 1, tripId: TRIP_A, inTransaction: true }]);
     expect(store.transactionCalls).toBe(1);
+  });
+
+  it('F3.AC9 the delete call carries the trip ID, so the store deletes only on that trip', () => {
+    const store = new FakePersonStore([
+      { id: 1, tripId: TRIP_A, name: 'Sam', createdAt: T_NOON },
+    ]);
+    removePerson({ ownerId: USER_A, tripId: TRIP_A, personId: 1 }, depsFor(store, seededTrips()));
+
+    expect(store.deleteCalls.map((call) => call.tripId)).toEqual([TRIP_A]);
   });
 });
 

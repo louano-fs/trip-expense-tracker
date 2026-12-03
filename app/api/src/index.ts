@@ -122,7 +122,7 @@ try {
       const person = findPersonOnTrip(db, personId, tripId);
       return person === undefined ? undefined : { ...person };
     },
-    deletePerson: (personId) => deletePersonById(db, personId),
+    deletePerson: (personId, tripId) => deletePersonById(db, personId, tripId),
     isPersonInUse: (personId) => isPersonInUse(db, personId),
     transaction,
   };

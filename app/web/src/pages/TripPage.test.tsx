@@ -166,6 +166,42 @@ describe('F2 trip page shell and not-found state', () => {
   });
 });
 
+describe('F2 trip page reacts to the people section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    getTripMock.mockResolvedValue(TRIP);
+    listPeopleMock.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('F2.AC9 a 401 from the people list redirects to Log in and tells the app the session ended', async () => {
+    const onSessionChange = vi.fn();
+    listPeopleMock.mockRejectedValue(new ApiError(401, 'Unauthorized', null, null));
+
+    renderTripPage(onSessionChange);
+
+    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(onSessionChange).toHaveBeenCalledWith(false);
+  });
+
+  it('F2.AC12 a 404 from the people list shows the trip not-found state, not the trip', async () => {
+    listPeopleMock.mockRejectedValue(new ApiError(404, 'Not found', null, null));
+
+    renderTripPage();
+
+    expect(await screen.findByRole('heading', { name: 'Trip not found' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+});
+
 describe('F3 trip page people section', () => {
   const fetchMock = vi.fn<typeof fetch>();
 

@@ -35,8 +35,8 @@ export interface PersonStore {
    * person and for a person on another trip.
    */
   findPersonOnTrip(personId: number, tripId: number): StoredPerson | undefined;
-  /** Deletes one person by ID. Returns true when a row was removed. */
-  deletePerson(personId: number): boolean;
+  /** Deletes one person by ID, only where the person is on this trip (F3.R8). Returns true when a row was removed. */
+  deletePerson(personId: number, tripId: number): boolean;
   /** Returns true when any usage check reports the person is in an expense or payment (F3.R7). */
   isPersonInUse(personId: number): boolean;
   /** Runs `work` in one database transaction and returns its result (project-rules.md). */

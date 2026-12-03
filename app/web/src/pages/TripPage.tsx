@@ -108,6 +108,16 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     };
   }, [id]);
 
+  // The People section reports a 401 (session ended) and a 404 (trip gone) through these. F3 States & errors.
+  function endSession() {
+    onChangeRef.current?.(false);
+    setState({ kind: 'ended' });
+  }
+
+  function tripGone() {
+    setState({ kind: 'not-found' });
+  }
+
   if (state.kind === 'ended') {
     return <Navigate to="/login" replace />;
   }
@@ -142,7 +152,7 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     <section>
       <h1>{trip.name}</h1>
       <p>{copy.tripCreated(formatCreatedDate(trip.createdAt))}</p>
-      <PeopleSection tripId={trip.id} />
+      <PeopleSection tripId={trip.id} onSessionEnded={endSession} onTripGone={tripGone} />
       <p>{tripCopy.placeholder}</p>
       <button ref={deleteButtonRef} type="button" onClick={() => setConfirming(true)}>
         {tripCopy.deleteTrip}
