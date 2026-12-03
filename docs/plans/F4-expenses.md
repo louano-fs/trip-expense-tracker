@@ -19,7 +19,8 @@ From `CLAUDE.md`, the F1–F3 plans:
 | Spec ref | Choice | Why / source |
 |---|---|---|
 | F4.R2 | Description is trimmed and counted with `countCharacters` (F1.T2), 1–100 code points, same as trip and person names. | Spec R2 and Decisions log; reuses F1's counter. |
-| F4.R3 | Amount parser `parseAmountToCents(raw)` accepts `^\d+(\.\d{1,2})?$` after trimming. A leading `-` with a value of zero or less gives "Amount must be more than zero."; any other non-matching text, including commas and a trailing dot, gives the format message. Parsing is string-based, never `parseFloat`. | Spec R3 and Decisions log: no floats (CLAUDE.md). |
+| F4.R3 | Amount parser `parseAmountToCents(raw)` accepts `^(-?)(\d*)(?:\.(\d+))?$` after trimming, then checks at most 2 decimals. The committed T1 code already accepts `.5` as 50 cents (the pattern allows no digits before the dot), so no code change is needed (confirmed 2026-12-03). A leading `-` with a value of zero or less gives "Amount must be more than zero."; any other non-matching text, including commas and a trailing dot, gives the format message. Parsing is string-based, never `parseFloat`. | Spec R3 and Decisions log: no floats (CLAUDE.md). |
+| F4.R2, F4.R3 (web) | The web form copies the description and amount rules from T1 into `expenses/expenseInput.ts`; it does not import from `app/api`, as F3 does. | User's answer, 2026-12-03 (Decisions log). |
 | F4.R3 | Largest amount is `Number.MAX_SAFE_INTEGER` cents. Above that, reject with "Amount is too large." | JavaScript reads integers above this exactly only up to that value; the user chose this message. Spec says "largest value that can be stored and summed exactly". |
 | F4.R5 | Duplicate IDs in `participantIds` are removed before validation (treated as one person). | Spec silent; a duplicate would otherwise double-count a share. Plan choice. |
 | F4.R7 | `splitEqually(cents, count)` is pure: each share is `floor(cents / count)`; the first `cents mod count` shares get one extra cent. Participants are ordered by the people's stored order (F3.R4, `sortPeopleInOrder`) before splitting. | Spec R3 and product.md R3; same order as F5 uses for leftover cents. |
@@ -48,7 +49,7 @@ From `CLAUDE.md`, the F1–F3 plans:
 
 **Front end (`app/web/src/`):**
 - `api/expenses.ts`: `listExpenses(tripId)`, `addExpense(tripId, input)`, `deleteExpense(tripId, expenseId)` on F1's `api/client.ts`. Maps `404` to `not-found`, `400` to the field error.
-- `expenses/expenseInput.ts`: `checkDescription`, `checkAmount`, `checkSharers` for instant feedback. Pure. The server stays authoritative.
+- `expenses/expenseInput.ts`: `checkDescription`, `checkAmount`, `checkSharers` for instant feedback. Pure. The rules are copied from T1, not imported from `app/api`, as F3 does. The server stays authoritative.
 - `components/ExpensesSection.tsx`: heading "Expenses", the list, the add form with fields in spec order, empty state, no-people state with a "Go to People" link, load-failed state.
 - `components/DeleteExpenseDialog.tsx`: confirmation, errors, focus rules (copied from F3's dialog, not shared, as F3 does).
 - `pages/TripPage.tsx` (from F2.T8, changed in F3.T8): renders `ExpensesSection` in place of the expense part of the placeholder.
@@ -170,14 +171,14 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 - **Depends on:** F4.T5, F3.T5 (people client for payer and sharer lists), F3.T6 (people section, for the "Go to People" anchor)
 - **Files:** `app/web/src/expenses/expenseInput.ts`, `app/web/src/expenses/expenseInput.test.ts`, `app/web/src/components/ExpensesSection.tsx`, `app/web/src/components/ExpensesSection.test.tsx`, `app/web/src/copy.ts`
 - **Steps:**
-  1. `expenseInput.ts`: `checkDescription`, `checkAmount` (wraps T1's functions for the form), `checkSharers` (at least one checked). Pure.
+  1. `expenseInput.ts`: `checkDescription`, `checkAmount` (copies T1's rules; the committed code already accepts `.5` as 50 cents, so no change is needed), `checkSharers` (at least one checked). Pure.
   2. `ExpensesSection`: heading "Expenses"; a list (`<ul>`/`<li>`) of rows showing description, amount with two decimals, "Paid by {name}", "Shared by {n} people" (or "Shared by 1 person"), and a "Delete" button labelled "Delete {description}"; the empty state; "Loading expenses…"; "Couldn't load expenses." with "Try again".
   3. "Add expense" opens the form with fields in spec order: Description, Amount, Paid by (a native `<select>` of people in the returned order), Shared by (`<fieldset>` with `<legend>`, one checkbox per person, all checked on open). Buttons "Add expense" and "Cancel". Enter in Description or Amount submits. Errors under each field, linked with `aria-describedby`; focus moves to the first invalid field. "Add expense" is disabled while saving.
   4. With no people on the trip, show "Add people to this trip before recording an expense." with a "Go to People" link to the People section, and no form.
   5. On success: the form closes, the expense appears at the top of the list, and a `role="status"` notice shows "“{description}” added.". On a form-level network error, show "Something went wrong. Please try again." and keep the typed values.
   6. Add the F4 strings to `copy.ts`, including "Amount is too large.".
 - **Tests:** `expenseInput.test.ts`: `F4.AC2` spaces only rejected; `F4.AC3` 101 rejected; `F4.AC4` format, zero and too-large messages; `F4.AC7` unchecking all gives the "Choose at least one person to share this." message. `ExpensesSection.test.tsx`: `F4.AC1` a valid submit calls `addExpense` with the expected inputs and shows the new expense at the top; `F4.AC2`/`F4.AC3`/`F4.AC4` the messages show under the right field and no call is made; `F4.AC7` every person is checked when the form opens; `F4.AC9` no people → the message and link, no form; `F4.AC10` three expenses render newest first with payer and sharer count; a double-click sends one request; a network error keeps the typed values. Fakes: mocked `api/expenses.ts` and `api/people.ts`.
-- **Done when:** `npm test` and `npm run typecheck` pass in `app/web`; adding an expense in `npm run dev` shows it at the top of the list.
+- **Done when:** `npm test` and `npm run typecheck` pass in `app/web`. The browser checks for this part (adding an expense, focus on the first invalid field, the People link) are done in F4.T8, as the user decided on 2026-12-03.
 - **Needs person review:** no
 - **Commit:** `F4.T6: Add Expenses section with add form`
 
@@ -195,17 +196,20 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 - **Needs person review:** no
 - **Commit:** `F4.T7: Add delete expense dialog and notices`
 
-### F4.T8 — Trip page: Expenses section replaces the expense placeholder
-- **Builds:** F4.R15
-- **Proves:** F4.AC18
-- **Depends on:** F4.T6, F4.T7, F3.T8 (trip page with People section)
-- **Files:** `app/web/src/pages/TripPage.tsx`, `app/web/src/pages/TripPage.test.tsx`
+### F4.T8 — Trip page: Expenses section, live people refresh, browser checks
+- **Builds:** F4.R5 (new people checked by default), F4.R8 (no-people state updates without a refresh), F4.R15
+- **Proves:** F4.AC18, F4.AC7 (new people checked), F4.AC9 (after the first person is added); browser checks from F4.T6
+- **Depends on:** F4.T6, F4.T7, F3.T6 (PeopleSection), F3.T8 (trip page with People section)
+- **Files:** `app/web/src/pages/TripPage.tsx`, `app/web/src/pages/TripPage.test.tsx`, `app/web/src/components/PeopleSection.tsx`, `app/web/src/components/PeopleSection.test.tsx`, `app/web/src/components/ExpensesSection.tsx`, `app/web/src/components/ExpensesSection.test.tsx`
 - **Steps:**
-  1. Render `ExpensesSection` with the trip ID, in place of the expense part of the placeholder.
-  2. Change the placeholder text from "Expenses and balances will appear here." to "Balances will appear here.". This is the wording F4.R15 requires.
-  3. Keep the People section, "Delete trip" button, "Back to trips" link and the F2 not-found state unchanged.
-- **Tests:** `F4.AC18`: a found trip shows the Expenses section and the text "Balances will appear here."; the old sentence "Expenses and balances will appear here." does not appear. The F3 page test's assertion on the old sentence is replaced (see Review checklist). Fakes: mocked `api/trips.ts`, `api/people.ts` and `api/expenses.ts`.
-- **Done when:** `npm test` and `npm run typecheck` pass in `app/web`; the trip page shows the Expenses section in `npm run dev`.
+  1. Wrap `PeopleSection` in an element with `id="people"` on the trip page, so the "Go to People" link in `ExpensesSection` works.
+  2. `PeopleSection`: add an optional `onPeopleChanged?: () => void` prop. Call it after a person is added, after a person is removed, and when the people list reloads after its first load (not on the first load). Without the prop, it behaves as in F3.
+  3. `TripPage`: keep a `peopleVersion` number in state. Increase it in the `onPeopleChanged` handler, and pass it to `ExpensesSection` as `peopleVersion`.
+  4. `ExpensesSection`: when `peopleVersion` changes (not on the first render), reload only the people list. Keep the expense list, the typed values and whether the form is open. New people are checked as sharers by default. People no longer on the list are dropped from the sharers; if the chosen payer was removed, the payer choice is cleared. If the list becomes empty, show the no-people state and no form; if it goes from empty to non-empty, show the form.
+  5. Render `ExpensesSection` with the trip ID and `peopleVersion`, in place of the expense part of the placeholder. Change the placeholder text from "Expenses and balances will appear here." to "Balances will appear here.", as F4.R15 requires. Keep the People section, "Delete trip" button, "Back to trips" link and the F2 not-found state unchanged.
+  6. Browser checks in `npm run dev` (moved here from F4.T6): add an expense and see it at the top of the list; submit an empty description and an invalid amount, and check that focus moves to the first invalid field (Description); click "Go to People" and check that the People section is reached; with no people, add one and check the form appears without a page refresh; remove a person and check they leave "Paid by" and "Shared by"; type a description and amount, add a person, and check the typed values remain. Report each check's result to the user before the commit.
+- **Tests:** Existing tests in `PeopleSection.test.tsx` and `ExpensesSection.test.tsx` are not changed; only new tests are added. `PeopleSection.test.tsx`: `onPeopleChanged` is called once after adding a first person and after removing a person; it is not called when the add fails, and not on the first load. `ExpensesSection.test.tsx`: `F4.AC9` with no people, then a `peopleVersion` change with one person → the form shows with that person checked and as a payer option (adding the first person); removing a person → they are gone from "Paid by" and the sharer checkboxes, and a removed chosen payer is cleared (`F4.R5`); typed description and amount remain after a `peopleVersion` change, a new person is checked by default, and `listExpenses` is called only once (keeping typed values). `TripPage.test.tsx`: the only existing assertion that changes is the approved placeholder assertion (`F4.AC18`): a found trip shows the Expenses section and the text "Balances will appear here."; the old sentence "Expenses and balances will appear here." does not appear. New test named `F4.AC9`: a trip with no people shows the no-people message; the user adds a person through the People section; the expense form becomes available without a page refresh. Mocks (`api/trips.ts`, `api/people.ts`, `api/expenses.ts`) may be extended.
+- **Done when:** `npm test` and `npm run typecheck` pass in `app/web`; the browser checks in step 6 pass in `npm run dev`.
 - **Needs person review:** yes (changes an existing F3 test assertion, the old placeholder text, because the F4 spec changes that copy).
 - **Commit:** `F4.T8: Show Expenses section on the trip page`
 
@@ -219,14 +223,14 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 | F4.R5 | T3, T6 | Unit (T3); component (T6) |
 | F4.R6 | T3 | Unit (T3) |
 | F4.R7 | T1, T3 | Unit (T1, T3) |
-| F4.R8 | T3, T4, T6 | Unit (T3, T4); component (T6) |
+| F4.R8 | T3, T4, T6, T8 | Unit (T3, T4); component (T6, T8) |
 | F4.R9 | T2, T3, T6 | Unit (T2, T3); code review (ORDER BY, T2); component (T6) |
 | F4.R10 | T2, T3, T4, T5, T7 | Unit (T2, T3, T4); component (T7); code review (transaction, T3) |
 | F4.R11 | T2 | Code review (cascade, T2) |
 | F4.R12 | T2, T3 | Unit (T2, T3); the F3 remove endpoint is covered by F3 tests |
 | F4.R13 | T3, T4 | Unit (T3, T4); code review (owner filter, T2) |
 | F4.R14 | T3, T4 | Unit (T3, T4) |
-| F4.R15 | T8 | Component test |
+| F4.R15 | T8 | Component test; browser check (T8) |
 | F4.R16 | T4 | Code review (no edit route) |
 | F4.AC1 | T3, T6 | Unit (T3); component (T6) |
 | F4.AC2 | T1, T6 | Unit (T1); component (T6) |
@@ -234,9 +238,9 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 | F4.AC4 | T1, T6 | Unit (T1); component (T6) |
 | F4.AC5 | T1 | Unit (T1) |
 | F4.AC6 | T1 | Unit (T1) |
-| F4.AC7 | T6 | Unit (expenseInput); component (T6) |
+| F4.AC7 | T6, T8 | Unit (expenseInput); component (T6); component (T8, new people checked) |
 | F4.AC8 | T3 | Unit (T3) |
-| F4.AC9 | T6 | Component test |
+| F4.AC9 | T6, T8 | Component test (T6); page test in TripPage.test.tsx (T8, after the first person is added) |
 | F4.AC10 | T2, T3, T6 | Unit (T2, T3); component (T6) |
 | F4.AC11 | T3, T7 | Unit (T3); component (T7) |
 | F4.AC12 | T2, T3 | Unit (T2, T3) |
@@ -245,7 +249,7 @@ Reused from F1–F3: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.ts
 | F4.AC15 | T4, T5 | Unit (T4) |
 | F4.AC16 | T2 | Code review (cascades and transaction, T2) |
 | F4.AC17 | T3, T4 | Unit (T3, T4) |
-| F4.AC18 | T8 | Component test |
+| F4.AC18 | T8 | Component test; browser check (T8) |
 
 ## Review checklist
 A person checks these in code review, because unit tests can't prove them:
@@ -262,6 +266,8 @@ A person checks these in code review, because unit tests can't prove them:
 - [ ] No route for editing an expense exists (F4.T4, F4.R16).
 - [ ] No response contains `owner_id` or another user's data (F4.T3, F4.T4).
 - [ ] The F3 page test's assertion on the old placeholder sentence is replaced, not removed, and the new text matches the F4 spec. A person approves this change to an existing test (F4.T8).
+- [ ] `ExpensesSection` refreshes only the people when `peopleVersion` changes: the expense list and typed values are kept, new people are checked, removed people leave the payer and sharers (F4.T8).
+- [ ] `TripPage` passes `peopleVersion` to `ExpensesSection`, and `PeopleSection` calls `onPeopleChanged` on add, remove and reload (not on the first load). The `F4.AC9` test in `TripPage.test.tsx` covers this wiring (F4.T8).
 - [ ] The expense usage check is in `usageChecks`, and the F3 remove endpoint returns `409` for a payer and for a participant (F4.T2; F4.AC12).
 
 ## Risks
@@ -282,4 +288,9 @@ None. The spec has no open questions, and the one gap (the message for an amount
 - 2026-12-03: Plan set back to Draft and revised, by the user's request. Task IDs unchanged; F4.T1 is committed. Reason: F4.T2 was blocked because the approved repository signatures had no owner, which conflicts with CLAUDE.md and F4.AC13. Changes: every expense query takes `ownerId` and filters through `trips.owner_id` (T2); inserts write nothing for another user's trip and the add service returns `not-found` with no partial data (T2, T3); `deleteExpenseById` takes `tripId` and `ownerId`, as `deletePersonById` does (T2); the owner check is unit-tested as a parameter and in the SQL text (T2, F4.AC13); `migrate.test.ts` gains `'004-expenses'` in its list (T2, person review).
 - 2026-12-03: Exception: `expenseUsesPerson(db, personId)` keeps its signature with no owner, because F3 fixed the `UsageCheck` type. The remove-person service checks the person's owner first with `findPersonOnTrip`. Approved by the user.
 - 2026-12-03: Plan approved by the user (revised version, 8 tasks; T2, T4 and T8 need person review). The user also approved adding `'004-expenses'` to the expected list in `migrate.test.ts` (F4.T2).
+- 2026-12-03: Plan set back to Draft and revised again, by the user's request. Task IDs unchanged; T1 to T6 are committed. Changes: (1) F4.T8 wraps `PeopleSection` in an element with `id="people"`; (2) F4.T8 adds an optional `onPeopleChanged` to `PeopleSection`, and `TripPage` passes a changing `peopleVersion` to `ExpensesSection`, which refreshes only the people, keeps the expense list and typed values, checks new people by default and drops removed people from the payer and sharers; (3) F4.T8 Files adds `PeopleSection.tsx`, `ExpensesSection.tsx` and their test files, with tests for adding the first person, removing a person and keeping typed values; existing tests are not changed, and `TripPage.test.tsx` keeps the approved placeholder assertion change; (4) F4.T8 Done when is the browser checks in `npm run dev` (adding an expense, focus on the first invalid field, the People link); (5) the browser checks postponed from T6 are in T8.
+- 2026-12-03: Plan approved by the user (revised version, 8 tasks; T2, T4 and T8 need person review). The revision covers the people refresh in T8, the `.5` note (no code change), and the T8 tests.
+- 2026-12-03: The web form copies the amount and description rules, as F3 does (no import from `app/api`).
+- 2026-12-03: Amounts like `.5` are accepted as 50 cents. The committed T1 and T6 code already accepts them (the pattern allows no digits before the dot), so no code change is needed. F4.R3 plan choice updated; no new task.
+- 2026-12-03: F4.T8 tests: a `TripPage.test.tsx` test named `F4.AC9` is added (no people, add one through the People section, the expense form becomes available without a refresh). Existing tests in `PeopleSection.test.tsx` and `ExpensesSection.test.tsx` are not changed. In `TripPage.test.tsx` only the approved placeholder assertion may change. `onPeopleChanged` is called on reload but not on the first load.
 - 2026-12-03: F3.AC8 test change approved by the user (option 1). Reason: F4.T2 registers `expenseUsesPerson` in `usageChecks`, so `isPersonInUse` now queries the database, and the F3.AC8 base-case test's zero-call assertion fails. The test may call `isPersonInUseBy([], db, PERSON_ID)` instead; its name and both expectations stay. F4.T2 Files, Steps and Needs person review updated to match. Plan stays Approved.
