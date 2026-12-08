@@ -215,14 +215,14 @@ Reused from F1 and F2: `db/open.ts`, `db/migrate.ts`, `logger.ts`, `auth/guards.
 
 ## Review checklist
 A person checks these in code review, because unit tests can't prove them:
-- [ ] `people.trip_id` references `trips(id) ON DELETE CASCADE`, and deleting a trip removes its people (F3.T2, and F2.T2 cascade rule).
-- [ ] The unique index on `(trip_id, name_key)` exists in `003-people.sql`, and `insertPerson` maps the violation to `DuplicatePersonError` (F3.T2).
-- [ ] Every people query in `repositories/people.ts` has `?` parameters only and filters by `trip_id` (and `id` for find). The owner check happens through the trip (F3.T2, F3.T3).
-- [ ] `removePerson` runs the in-use check and the delete inside one transaction (F3.T3).
-- [ ] `apiGuard` runs before the service in all three handlers (F3.T4).
-- [ ] No response contains `owner_id` or another user's data (F3.T3, F3.T4).
-- [ ] The F2 page test's assertion on the old placeholder sentence is replaced, not removed, and the new text matches the F3 spec. A person approves this change to an existing test (F3.T8).
-- [ ] Each later feature that refers to people (F4, F6) adds its check to `usageChecks` and a test for it (F3.R7; enforced in F4 and F6 plans).
+- [x] `people.trip_id` references `trips(id) ON DELETE CASCADE`, and deleting a trip removes its people (F3.T2, and F2.T2 cascade rule).
+- [x] The unique index on `(trip_id, name_key)` exists in `003-people.sql`, and `insertPerson` maps the violation to `DuplicatePersonError` (F3.T2).
+- [x] Every people query in `repositories/people.ts` has `?` parameters only, filters by `trip_id` (and `id` for find), and joins `trips` to filter by `owner_id` (F3.T2, F3.T3).
+- [x] `removePerson` runs the in-use check and the delete inside one transaction (F3.T3).
+- [x] `apiGuard` runs before the service in all three handlers (F3.T4).
+- [x] No response contains `owner_id` or another user's data (F3.T3, F3.T4).
+- [x] The F2 page test's assertion on the old placeholder sentence is replaced, not removed, and the new text matches the F3 spec. A person approves this change to an existing test (F3.T8).
+- [x] Each later feature that refers to people (F4, F6) adds its check to `usageChecks` and a test for it (F3.R7; enforced in F4 and F6 plans).
 
 ## Risks
 - **F1 and F2 must be built first.** F3 uses F1's guards, migration runner and client, and F2's trips table, trip store and trip page. None of this is committed yet, so F3 starts only after F1.T1–T12 and F2.T1–T9 are committed (on `week-1` or the feature branches).
@@ -238,3 +238,5 @@ None. The spec has no open questions, and every choice above is a clear best cho
 ## Decisions log
 - 2026-11-15: Plan created as Draft from the Approved F3 spec (spec version 2026-11-15).
 - 2026-11-15: Plan approved by the user, as written (including the T8 change to the placeholder assertion in the F2 test, and the empty in-use check until F4 and F6).
+- 2026-12-03: Owner filter added to every people query (insert, list, find, delete), joining `trips` on `owner_id`, after the PR review bot flagged the trip-only filter (CLAUDE.md: every trip-data query filters by owner).
+- 2026-12-03: `app/api/src/db/migrate.test.ts` expected migration list now includes `003-people`. Approved by LowisWano in a PR #4 review (approved, 2026-12-03). The session-ID rule change in `CLAUDE.md` is proposed separately in PR #5.

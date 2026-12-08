@@ -12,7 +12,23 @@ import {
   insertTrip,
   listTripsByOwner,
 } from './db/repositories/trips.ts';
+import {
+  deletePersonById,
+  findPersonOnTrip,
+  insertPerson,
+  isPersonInUse,
+  listPeopleByTrip,
+} from './db/repositories/people.ts';
+import {
+  deleteExpenseById,
+  findExpenseOnTrip,
+  insertExpense,
+  insertShare,
+  listExpensesByTrip,
+} from './db/repositories/expenses.ts';
 import type { TripStore } from './trips/store.ts';
+import type { PersonStore } from './people/store.ts';
+import type { ExpenseStore } from './expenses/store.ts';
 import { buildBlocklist, STARTER_BLOCKLIST } from './auth/blocklist.ts';
 import { hashPassword, verifyPassword } from './auth/password.ts';
 import { register } from './auth/register.ts';
@@ -21,6 +37,8 @@ import { createLoginThrottle } from './auth/throttle.ts';
 import { endSession, type Clock, type RandomSource, type SessionStore } from './auth/sessions.ts';
 import { createApp } from './http/app.ts';
 import { tripRouteService } from './http/routes/trips.ts';
+import { peopleRouteService } from './http/routes/people.ts';
+import { expenseRouteService } from './http/routes/expenses.ts';
 
 const logger = createLogger();
 
@@ -103,6 +121,41 @@ try {
     transaction,
   };
 
+  // People store adapter: maps the people repository onto the service store (F3.R1, F3.R6, F3.R8).
+  // The trip is checked by the service through the trip store above, so every people query goes through
+  // an owned trip. The remove check and delete run in one transaction (F3.R6).
+  const personStore: PersonStore = {
+    insertPerson: (person) => insertPerson(db, person),
+    listPeopleByTrip: (tripId, ownerId) =>
+      listPeopleByTrip(db, tripId, ownerId).map((person) => ({ ...person })),
+    findPersonOnTrip: (personId, tripId, ownerId) => {
+      const person = findPersonOnTrip(db, personId, tripId, ownerId);
+      return person === undefined ? undefined : { ...person };
+    },
+    deletePerson: (personId, tripId, ownerId) => deletePersonById(db, personId, tripId, ownerId),
+    isPersonInUse: (personId, ownerId) => isPersonInUse(db, personId, ownerId),
+    transaction,
+  };
+
+  // Expense store adapter: maps the expense repository onto the expense store (F4.R1, F4.R10, F4.R13).
+  // Every query joins to trips and filters by owner, and the add and delete writes run in one transaction
+  // (F4.R10). The service checks the trip and the people on it before it calls these.
+  const expenseStore: ExpenseStore = {
+    insertExpense: (expense) => insertExpense(db, expense),
+    insertShare: (share) => insertShare(db, share),
+    listExpensesByTrip: (tripId, ownerId) =>
+      listExpensesByTrip(db, tripId, ownerId).map((expense) => ({
+        ...expense,
+        shares: expense.shares.map((share) => ({ ...share })),
+      })),
+    findExpenseOnTrip: (expenseId, tripId, ownerId) => {
+      const expense = findExpenseOnTrip(db, expenseId, tripId, ownerId);
+      return expense === undefined ? undefined : { ...expense };
+    },
+    deleteExpenseById: (expenseId, tripId, ownerId) => deleteExpenseById(db, expenseId, tripId, ownerId),
+    transaction,
+  };
+
   const app = createApp({
     logger,
     auth: {
@@ -115,6 +168,16 @@ try {
       sessions,
       clock,
       service: tripRouteService({ store: tripStore, clock }),
+    },
+    people: {
+      sessions,
+      clock,
+      service: peopleRouteService({ store: personStore, tripStore, clock }),
+    },
+    expenses: {
+      sessions,
+      clock,
+      service: expenseRouteService({ store: expenseStore, personStore, tripStore, clock }),
     },
   });
 
