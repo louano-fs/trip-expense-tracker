@@ -1,6 +1,6 @@
 # Plan F0 — Practice
 
-_Status: Draft_
+_Status: Approved (2026-12-08)_
 
 ## Summary
 This is a practice plan for testing `/feature-loop`. It has six small tasks, each adding one pure function under `app/api/src/practice/` with a Vitest unit test. Nothing else in the app changes, and no database, route or web code is involved.
