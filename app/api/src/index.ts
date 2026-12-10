@@ -39,6 +39,7 @@ import { createApp } from './http/app.ts';
 import { tripRouteService } from './http/routes/trips.ts';
 import { peopleRouteService } from './http/routes/people.ts';
 import { expenseRouteService } from './http/routes/expenses.ts';
+import { balanceRouteService } from './http/routes/balances.ts';
 
 const logger = createLogger();
 
@@ -178,6 +179,11 @@ try {
       sessions,
       clock,
       service: expenseRouteService({ store: expenseStore, personStore, tripStore, clock }),
+    },
+    balances: {
+      sessions,
+      clock,
+      service: balanceRouteService({ tripStore, peopleStore: personStore, expenseStore, logger }),
     },
   });
 

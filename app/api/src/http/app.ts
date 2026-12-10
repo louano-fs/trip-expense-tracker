@@ -11,6 +11,7 @@ import {
 } from './routes/trips.ts';
 import { peopleRouter, type PeopleRouteDeps } from './routes/people.ts';
 import { expensesRouter, type ExpenseRouteDeps } from './routes/expenses.ts';
+import { balancesRouter, type BalanceRouteDeps } from './routes/balances.ts';
 
 export interface AppDeps {
   auth: AuthRouteDeps;
@@ -20,6 +21,8 @@ export interface AppDeps {
   people: PeopleRouteDeps;
   /** The session store, clock and expense service for the expense routes (F4.R13). */
   expenses: ExpenseRouteDeps;
+  /** The session store, clock and balance service for the balance route (F5.R6). */
+  balances: BalanceRouteDeps;
   logger: ErrorLogger;
 }
 
@@ -40,6 +43,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(peopleRouter(deps.people));
   // Expense routes: each runs the login gate before any expense data is read (F4.AC15).
   app.use(expensesRouter(deps.expenses));
+  // Balance route: runs the login gate before any balance data is read (F5.AC10).
+  app.use(balancesRouter(deps.balances));
 
   // Must come last so it catches errors from every route above (project rules: no swallowed errors).
   app.use(createErrorHandler(deps.logger));
