@@ -90,6 +90,18 @@ export const copy = {
   deleteExpense: 'Delete',
   // Accessible name of the Delete button on a row, for example "Delete dinner".
   deleteExpenseLabel: (description: string) => `Delete ${description}`,
+  // Added in F5.T5 for the Balances section (new copy, for review).
+  // Wording from docs/specs/features/F5-balances.md "States & errors". goToPeople is reused from F4.
+  balancesHeading: 'Balances',
+  balancesLoading: 'Loading balances…',
+  balancesLoadFailed: "Couldn't load balances.",
+  balancesNoExpenses: 'No expenses yet. Add an expense to see who owes what.',
+  balancesNoPeople: 'Add people to this trip before you can see balances.',
+  // Row text, for example "is owed 50.00" and "owes 10.00".
+  balanceOwed: (amount: string) => `is owed ${amount}`,
+  balanceOwes: (amount: string) => `owes ${amount}`,
+  balanceSettled: 'Settled up',
+  balanceTotal: 'Total',
 } as const;
 
 // Builds the throttle message. The wait is rounded up, as the spec requires:
