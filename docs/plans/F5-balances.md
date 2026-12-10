@@ -1,6 +1,6 @@
 # Plan F5 — Balances
 
-_Status: Approved (2026-11-15) · Last updated: 2026-11-15 · Spec: [F5-balances.md](../specs/features/F5-balances.md) · Spec version: 2026-11-15_
+_Status: Approved (2026-11-15) · Last updated: 2026-12-10 · Spec: [F5-balances.md](../specs/features/F5-balances.md) · Spec version: 2026-11-15_
 
 ## Summary
 This plan builds balances on a trip: a pure calculation that gives each person's paid amount minus their shares, in whole cents, with a check that the total is exactly zero; a read-only service and `GET /api/trips/:id/balances` endpoint using the F1 ownership check; and the Balances section on the trip page, which replaces the balance placeholder left by F4. Nothing new is stored, so there is no migration. It has 6 tasks. Two are marked **Needs person review**: T3 (API ownership check on the new endpoint) and T6 (changes an assertion in an F4 test, which the F5 spec requires).
@@ -29,7 +29,7 @@ From `CLAUDE.md` and the F1–F4 plans:
 | F5.R10 | Empty states use the spec copy. "No expenses" is decided from the expenses list, not from the balances. | Spec R10. |
 | F5.R11 | `balanceView` returns `{ person: { id, name }, balanceCents }` and the total as `totalCents`. | Spec R11, same rule as F3.R11 and F4.R14. |
 | Spec copy | Copy from the spec's "States & errors", as approved. | Spec (the user delegated wording, Decisions log). |
-| Money format | Two-decimal display via the `formatCents` helper that F4 uses for expense amounts. T5 checks whether F4 created it (see Risks). | Spec "States & errors"; avoids a second money formatter. |
+| Money format | Two-decimal display via `formatCents` in `app/web/src/expenses/expenseInput.ts` (F4), always called with `Math.abs`, because it formats negative values wrongly (see Risks). | Spec "States & errors"; avoids a second money formatter. |
 
 ## Approach
 **Back end (`app/api/src/`):**
@@ -47,13 +47,13 @@ From `CLAUDE.md` and the F1–F4 plans:
 - `components/ExpensesSection.tsx`: gains an `onChanged` prop, called after a successful add or delete.
 - `copy.ts`: the F5 strings.
 
-Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `ownsTrip`), error handler from F1, `trips/store.ts`, `people/store.ts` and `people/views.ts` (`sortPeopleInOrder`), `expenses/store.ts` (`listExpensesByTrip`, which returns payer and shares), `api/client.ts`, `api/people.ts` (`listPeople`, for the no-people check), `components/RequireSession.tsx`, `copy.ts`, and the money formatter F4 uses.
+Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `ownsTrip`), error handler from F1, `trips/store.ts`, `people/store.ts` and `people/views.ts` (`sortPeopleInOrder`), `expenses/store.ts` (`listExpensesByTrip`, which returns payer and shares), `api/client.ts`, `api/people.ts` (`listPeople`, for the no-people check), `components/RequireSession.tsx`, `copy.ts`, and `formatCents` in `app/web/src/expenses/expenseInput.ts` (called with `Math.abs`).
 
 ## Data and API changes
 **Tables:** None. Balances are calculated from the `expenses` and `expense_participants` tables that F4 creates (spec "Data & contract"). No migration, no `data-model.md` change.
 
 **Endpoint (new, documented in `docs/specs/api.md` by T3):** the spec's table, unchanged.
-- `GET /api/trips/:id/balances` → `200 { balances: [{ person: { id, name }, balanceCents }], totalCents }`, rows in the order people were added, `totalCents` always `0`.
+- `GET /api/trips/:id/balances` → `200 { balances: [{ person: { id, name }, balanceCents }], totalCents, expenseCount }`, rows in the order people were added, `totalCents` always `0`, `expenseCount` the number of the trip's expenses.
 - `401` when logged out; `404` when the trip is missing or belongs to another user; `500` when the total check fails (not a documented success case; logged, no balance data).
 - No PUT, PATCH or POST route (F5 has no writes).
 
@@ -81,9 +81,9 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
 - **Files:** `app/api/src/balances/service.ts`, `app/api/src/balances/service.test.ts`, `app/api/src/balances/views.ts`, `app/api/src/balances/views.test.ts`
 - **Steps:**
   1. `BalanceTotalError` in `balances/service.ts`.
-  2. `getBalances({ ownerId, tripId }, deps)`: find the trip, and `ownsTrip` → `'not-found'` when missing or not owned. Load the people with `listPeopleByTrip` and sort with `sortPeopleInOrder`. Load the trip's expenses with `listExpensesByTrip`. Call `calculateBalances`. If `checkTotalIsZero` is false, throw `BalanceTotalError` after a log line with the trip ID and total only. Return `{ ok: true, balances, totalCents: 0 }`.
+  2. `getBalances({ ownerId, tripId }, deps)`: find the trip, and `ownsTrip` → `'not-found'` when missing or not owned. Load the people with `listPeopleByTrip` and sort with `sortPeopleInOrder`. Load the trip's expenses with `listExpensesByTrip`. Call `calculateBalances`. If `checkTotalIsZero` is false, throw `BalanceTotalError` after a log line with the trip ID and total only. Return `{ ok: true, balances, totalCents: 0, expenseCount }`, where `expenseCount` is the number of expenses returned by `listExpensesByTrip`.
   3. `views.ts`: `balanceView(row, person)` returns the F5.R11 shape with integers only.
-- **Tests:** `F5.AC6`: fake people store returns three people in shuffled order with fixed creation times; the result rows are in the added order. `F5.AC7`: a fake expense store adds one expense; the second call returns the changed balances and the total is still 0. `F5.AC4`: a fake expense store whose data produces a non-zero sum makes `getBalances` throw `BalanceTotalError`, and the result is not returned. `F5.AC8`: a trip with people and no expenses returns 0 for every person. `F5.AC10`: user B asking for user A's trip returns `'not-found'`, and the fake stores are not read beyond the trip lookup. `F5.AC11`: `balanceView` output has no `owner_id`, and `balanceCents` and `totalCents` are integers. Fakes: in-memory trip store, people store and expense store (each returns fixed data); a log spy to check that the log line has no names; no real clock is used.
+- **Tests:** `F5.AC6`: fake people store returns three people in shuffled order with fixed creation times; the result rows are in the added order. `F5.AC7`: a fake expense store adds one expense; the second call returns the changed balances and the total is still 0. `F5.AC4`: a fake expense store whose data produces a non-zero sum makes `getBalances` throw `BalanceTotalError`, and the result is not returned. `F5.AC8`: a trip with people and no expenses returns 0 for every person. `F5.AC10`: user B asking for user A's trip returns `'not-found'`, and the fake stores are not read beyond the trip lookup. `F5.AC11`: `balanceView` output has no `owner_id`, and `balanceCents` and `totalCents` are integers. `F5.AC8`: `expenseCount` equals the trip's expense count (a fake expense store with three expenses gives 3; a trip with none gives 0). Fakes: in-memory trip store, people store and expense store (each returns fixed data); a log spy to check that the log line has no names; no real clock is used.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/api`.
 - **Needs person review:** no
 - **Commit:** `F5.T2: Add balance service and views`
@@ -95,10 +95,10 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
 - **Files:** `app/api/src/http/routes/balances.ts`, `app/api/src/http/routes/balances.test.ts`, `app/api/src/http/app.ts`, `app/api/src/index.ts`, `docs/specs/api.md`
 - **Steps:**
   1. `getBalancesHandler`: runs `apiGuard` first (`401` with no data when logged out), then the service. A `'not-found'` result gives `404` with the same body for a missing or another user's trip. `BalanceTotalError` is passed to `next(err)` (the F1 error handler gives `500`).
-  2. Success returns `200` with `{ balances, totalCents }` built with `balanceView`.
+  2. Success returns `200` with `{ balances, totalCents, expenseCount }`: `balances` is built with `balanceView`, and `expenseCount` is passed through from the service.
   3. Mount `balancesRouter(deps)` in `app.ts` next to the expenses router. `index.ts` passes the real stores.
-  4. Add the endpoint and its responses to `docs/specs/api.md`.
-- **Tests:** `F5.AC10`: no cookie gives `401` and no balance data; another user's trip gives `404` with the same body as a missing trip. `F5.AC11`: the success body has no `owner_id`. A fake service that throws `BalanceTotalError` gives `500` with no balance data. Code review: no write route is registered. Fakes: fake balances service, fake session store, fake response.
+  4. Add the endpoint, its responses and the `expenseCount` field to `docs/specs/api.md`.
+- **Tests:** `F5.AC10`: no cookie gives `401` and no balance data; another user's trip gives `404` with the same body as a missing trip. `F5.AC11`: the success body has no `owner_id`. `F5.AC8`: the success body's `expenseCount` equals the count from the fake service. A fake service that throws `BalanceTotalError` gives `500` with no balance data. Code review: no write route is registered. Fakes: fake balances service, fake session store, fake response.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/api`; `api.md` lists the endpoint.
 - **Needs person review:** yes (API ownership check on the new endpoint, reviewed like F4.T4).
 - **Commit:** `F5.T3: Add balances API route`
@@ -109,9 +109,9 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
 - **Depends on:** F1.T11 (`api/client.ts`), F5.T3 (contract)
 - **Files:** `app/web/src/api/balances.ts`, `app/web/src/api/balances.test.ts`
 - **Steps:**
-  1. `getBalances(tripId)` on F1's client.
+  1. `getBalances(tripId)` on F1's client. It returns `balances`, `totalCents` and `expenseCount` from the 200 body unchanged.
   2. `404` is returned as `not-found`; `401` is passed up; other errors are passed up as errors.
-- **Tests:** `F5.AC10`: a `404` gives `not-found`; a `401` gives status 401 to the caller. Fakes: mocked `fetch`.
+- **Tests:** `F5.AC10`: a `404` gives `not-found`; a `401` gives status 401 to the caller. `F5.AC8`: a `200` response passes `expenseCount` through to the caller unchanged. Fakes: mocked `fetch`.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/web`.
 - **Needs person review:** no
 - **Commit:** `F5.T4: Add balances API client`
@@ -119,10 +119,10 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
 ### F5.T5 — Balances section: rows, total and empty states
 - **Builds:** F5.R2 (display), F5.R4 (total line), F5.R5 (screen order), F5.R10 (empty states)
 - **Proves:** F5.AC1 (UI), F5.AC2 (UI), F5.AC8 (UI), F5.AC9
-- **Depends on:** F5.T4, F3.T5 (people client, for the no-people check), F4.T6 (money formatter, see Risks)
-- **Files:** `app/web/src/balances/formatBalance.ts`, `app/web/src/balances/formatBalance.test.ts`, `app/web/src/components/BalancesSection.tsx`, `app/web/src/components/BalancesSection.test.tsx`, `app/web/src/copy.ts`, and `app/web/src/money/formatCents.ts` only if F4 did not create it
+- **Depends on:** F5.T4, F3.T5 (people client, for the no-people check), F4 (`formatCents`, see Risks)
+- **Files:** `app/web/src/balances/formatBalance.ts`, `app/web/src/balances/formatBalance.test.ts`, `app/web/src/components/BalancesSection.tsx`, `app/web/src/components/BalancesSection.test.tsx`, `app/web/src/copy.ts`
 - **Steps:**
-  1. `formatBalance(balanceCents)`: positive → `owed` with the amount; negative → `owes` with the absolute amount; zero → `settled` with `0.00`. Amounts use two decimals.
+  1. `formatBalance(balanceCents)`: positive → `owed` with the amount; negative → `owes` with the absolute amount; zero → `settled` with `0.00`. Amounts use two decimals from `formatCents` in `app/web/src/expenses/expenseInput.ts` (F4), called with `Math.abs(balanceCents)`.
   2. `BalancesSection`: heading "Balances"; a `<ul>` of rows, each showing the name, then "is owed {amount}", "owes {amount}", or "Settled up" with 0.00; then a "Total" line with 0.00. Loading, load-failed ("Couldn't load balances." with "Try again") and the no-people state ("Add people to this trip before you can see balances." with a "Go to People" link, and no rows or total).
   3. The empty-expenses note: when the response has rows and no expenses (T5 reads the expense count from the response the service returns, so the API also returns `expenseCount`; see Risks), show "No expenses yet. Add an expense to see who owes what."
   4. Add the strings to `copy.ts`.
@@ -140,9 +140,9 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
   1. `ExpensesSection` gets an optional `onChanged` prop, called after a successful add or delete. No other change to its behavior.
   2. `TripPage` keeps a counter in state. `onChanged` increments it. `BalancesSection` gets it as `refreshKey` and refetches when it changes.
   3. Remove the balance part of the placeholder. The text "Balances will appear here." (set by F4.T8) is removed; no placeholder sentence remains on the trip page. Keep the People, Expenses, "Delete trip" and "Back to trips" parts and the F2 not-found state unchanged.
-- **Tests:** `F5.AC12`: a found trip shows the Balances section and the text "Balances will appear here." does not appear. The F4.T8 assertion on that text is replaced, not removed (see Review checklist). `F5.AC7`: after an expense is added on the page, the balances request is made again and the new values show. `ExpensesSection.test.tsx`: `onChanged` is called once after a successful add and after a successful delete, and not on failure. Fakes: mocked `api/trips.ts`, `api/people.ts`, `api/expenses.ts` and `api/balances.ts`.
+- **Tests:** `F5.AC12`: three existing `TripPage.test.tsx` tests assert the text "Balances will appear here.". Each of those assertions is replaced with a check that the Balances section is shown, not removed; the rest of each test stays. (1) `F2.R7 a found trip shows the placeholder text, Delete trip and Back to trips`: the Balances section is shown, and Delete trip and Back to trips are still shown. (2) `F3.AC13 a found trip shows the People section and the balance placeholder text`: the People section and the Balances section are shown. (3) `F4.AC18 a found trip shows the Expenses section and the balance placeholder, not the old sentence`: the Expenses section and the Balances section are shown. See Review checklist. `F5.AC7`: after an expense is added on the page, the balances request is made again and the new values show. `ExpensesSection.test.tsx`: `onChanged` is called once after a successful add and after a successful delete, and not on failure. Fakes: mocked `api/trips.ts`, `api/people.ts`, `api/expenses.ts` and `api/balances.ts`.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/web`; adding an expense in `npm run dev` updates the balances.
-- **Needs person review:** yes (changes an existing F4 test assertion, the placeholder text, because the F5 spec removes that copy; also changes an F4 component prop).
+- **Needs person review:** yes (changes three existing TripPage test assertions on the placeholder text "Balances will appear here.", in the F2.R7, F3.AC13 and F4.AC18 tests, each replaced with a Balances section check, because the F5 spec removes that copy; also changes an F4 component prop). Approved by the user on 2026-12-10.
 - **Commit:** `F5.T6: Show Balances section on the trip page`
 
 ## Coverage
@@ -166,7 +166,7 @@ Reused from F1–F4: `db/open.ts`, `logger.ts`, `auth/guards.ts` (`apiGuard`, `o
 | F5.AC5 | T1 | Unit (T1) |
 | F5.AC6 | T2 | Unit (T2) |
 | F5.AC7 | T2, T6 | Unit (T2); component (T6) |
-| F5.AC8 | T2, T5 | Unit (T2); component (T5) |
+| F5.AC8 | T2, T3, T4, T5 | Unit (T2, T3); client (T4); component (T5) |
 | F5.AC9 | T5 | Component (T5) |
 | F5.AC10 | T2, T3, T4 | Unit (T2, T3); client (T4); code review (owner filter, T2) |
 | F5.AC11 | T2, T3 | Unit (T2, T3) |
@@ -178,12 +178,12 @@ A person checks these in code review, because unit tests can't prove them:
 - [ ] `apiGuard` runs before the service in the balances handler (F5.T3).
 - [ ] No route writes balances, and no table or column is added for them (F5.T3, F5.R7).
 - [ ] The `BalanceTotalError` log line has the trip ID and total only, with no names or other personal data (F5.T2).
-- [ ] The F4 page test's assertion on "Balances will appear here." is replaced, not removed, and the new text matches the F5 spec. A person approves this change to an existing test (F5.T6).
+- [ ] In the F2.R7, F3.AC13 and F4.AC18 `TripPage.test.tsx` tests, the assertion on "Balances will appear here." is replaced with a Balances section check, not removed, and the other assertions in each test are unchanged. A person approves this change to existing tests (F5.T6).
 - [ ] `ExpensesSection`'s new `onChanged` prop does not change its existing behavior, and its F4 tests still pass (F5.T6).
 
 ## Risks
 - **F1 to F4 must be built first.** F5 uses F1's guards and error handler, F2's trip store, F3's people store and `sortPeopleInOrder`, and F4's expense store and `splitEqually`. None of this is committed yet, so F5 starts only after the F1–F4 tasks are committed (on `week-1` or the feature branches).
-- **Money formatter location.** F4.T6 does not list a two-decimal formatter in its files. T5 must first look for one from F4; if none exists, it adds `app/web/src/money/formatCents.ts` and its test. Check before writing a second formatter.
+- **Money formatter location.** Resolved 2026-12-10: F4's `formatCents` is in `app/web/src/expenses/expenseInput.ts`. T5 reuses it, always with `Math.abs`, because it formats negative values wrongly. No `app/web/src/money/formatCents.ts` is created.
 - **Empty-expenses note needs a count.** T5 shows the note only when there are no expenses. The service returns the balances only, so T2 and T3 also return `expenseCount` (a number) in the response, and the web client passes it through. T2's test covers the count. This adds one field to the spec's response shape; the spec does not forbid it, and it adds no data about other users.
 - **The total check should never fire.** It guards against a bug in F4's split or in this calculation. If it fires, the page shows the load-failed message, which is the intended behavior, and the logged error points to the cause.
 - **F6 extends this calculation.** F6 adds payments as a second input to `calculateBalances`. Keep the function pure, and keep F5's tests so F6 can add its own cases without changing these.
@@ -196,3 +196,4 @@ None. The spec has no open questions. The copy and the failed total check's mess
 ## Decisions log
 - 2026-11-15: Plan created as Draft from the Approved F5 spec (spec version 2026-11-15).
 - 2026-11-15: Plan approved by the user, as written (6 tasks; T3 and T6 need person review). The `expenseCount` field in the balances response (T2, T3) was included in this approval.
+- 2026-12-10: Approved edits from the user, made as one update: (1) `expenseCount` is returned by the service (T2), the 200 body and `api.md` (T3), and passed through by the client (T4), with tests in each; it is covered by F5.AC8. (2) T5 reuses `formatCents` from `app/web/src/expenses/expenseInput.ts` (F4), always with `Math.abs`; `app/web/src/money/formatCents.ts` is not created. (3) T6 names the three `TripPage.test.tsx` tests that assert "Balances will appear here." (F2.R7, F3.AC13, F4.AC18). Each assertion is replaced with a Balances section check, not removed. Status stays Approved.
