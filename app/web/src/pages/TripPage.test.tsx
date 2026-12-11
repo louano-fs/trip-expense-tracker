@@ -6,10 +6,11 @@ import { getTrip, type Trip } from '../api/trips';
 import { addPerson, listPeople, type Person } from '../api/people';
 import { addExpense, listExpenses, type Expense } from '../api/expenses';
 import { getBalances, type BalancesResponse } from '../api/balances';
+import { deletePayment, getSettleUp, markPaid, type SettleUpResponse, type SuggestedPayment } from '../api/settleUp';
 import { ApiError } from '../api/client';
 import { TripPage } from './TripPage';
 
-// The trip, people, expense and balance APIs are mocked, so no real network is used. The gate's fetch is stubbed too.
+// The trip, people, expense, balance and settle-up APIs are mocked, so no real network is used. The gate's fetch is stubbed too.
 vi.mock('../api/trips', () => ({
   getTrip: vi.fn(),
 }));
@@ -30,18 +31,37 @@ vi.mock('../api/balances', () => ({
   getBalances: vi.fn(),
 }));
 
+vi.mock('../api/settleUp', () => ({
+  getSettleUp: vi.fn(),
+  markPaid: vi.fn(),
+  deletePayment: vi.fn(),
+}));
+
 const getTripMock = vi.mocked(getTrip);
 const listPeopleMock = vi.mocked(listPeople);
 const addPersonMock = vi.mocked(addPerson);
 const listExpensesMock = vi.mocked(listExpenses);
 const addExpenseMock = vi.mocked(addExpense);
 const getBalancesMock = vi.mocked(getBalances);
+const getSettleUpMock = vi.mocked(getSettleUp);
+const markPaidMock = vi.mocked(markPaid);
+const deletePaymentMock = vi.mocked(deletePayment);
 
 // Noon UTC keeps the expected day the same in every common viewer zone.
 const TRIP: Trip = { id: 5, name: 'Lisbon', createdAt: '2026-11-15T12:00:00Z' };
 
 // The Balances section loads an empty result by default, so found-trip tests render it without a network call.
 const NO_BALANCES: BalancesResponse = { balances: [], totalCents: 0, expenseCount: 0 };
+
+// The Settle up section loads no suggestions and no payments by default, so found-trip tests render it without a network call.
+const NO_SETTLE_UP: SettleUpResponse = { suggested: [], payments: [] };
+
+beforeEach(() => {
+  getSettleUpMock.mockReset();
+  getSettleUpMock.mockResolvedValue(NO_SETTLE_UP);
+  markPaidMock.mockReset();
+  deletePaymentMock.mockReset();
+});
 
 // Builds a JSON response for the stubbed gate fetch.
 function jsonResponse(status: number, body: unknown) {
@@ -420,5 +440,117 @@ describe('F5 trip page balances section', () => {
 
     await waitFor(() => expect(getBalancesMock).toHaveBeenCalledTimes(2));
     expect(getBalancesMock).toHaveBeenLastCalledWith(5);
+  });
+});
+
+describe('F6 trip page settle up section', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const SAM = { id: 1, name: 'Sam' };
+  const ALEX = { id: 2, name: 'Alex' };
+  const JO = { id: 3, name: 'Jo' };
+  // Jo pays Sam 40.00 (product.md Example 3). This is the one suggestion in these tests.
+  const JO_PAYS_SAM: SuggestedPayment = { payer: JO, receiver: SAM, amountCents: 4000 };
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { trip: TRIP }));
+    vi.stubGlobal('fetch', fetchMock);
+    getTripMock.mockReset();
+    getTripMock.mockResolvedValue(TRIP);
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([SAM, ALEX, JO]);
+    addPersonMock.mockReset();
+    listExpensesMock.mockReset();
+    listExpensesMock.mockResolvedValue([]);
+    addExpenseMock.mockReset();
+    getBalancesMock.mockReset();
+    getBalancesMock.mockResolvedValue(NO_BALANCES);
+  });
+
+  afterEach(() => {
+    cleanup();
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('F6.AC15 a found trip shows the Settle up section below the Balances section', async () => {
+    getSettleUpMock.mockResolvedValue({ suggested: [JO_PAYS_SAM], payments: [] });
+
+    renderTripPage();
+
+    const settle = await screen.findByRole('heading', { level: 2, name: 'Settle up' });
+    const balances = screen.getByRole('heading', { name: 'Balances' });
+    expect(balances.compareDocumentPosition(settle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByText('Jo pays Sam 40.00')).toBeTruthy();
+  });
+
+  it('F6.AC15 a found trip shows no placeholder text on the page', async () => {
+    getSettleUpMock.mockResolvedValue({ suggested: [JO_PAYS_SAM], payments: [] });
+
+    renderTripPage();
+
+    await screen.findByRole('heading', { name: 'Settle up' });
+    expect(screen.queryByText(/will appear here/)).toBeNull();
+  });
+
+  it('F6.AC2 marking a suggestion on the page reads the balances again', async () => {
+    const user = userEvent.setup();
+    getSettleUpMock
+      .mockResolvedValueOnce({ suggested: [JO_PAYS_SAM], payments: [] })
+      .mockResolvedValue(NO_SETTLE_UP);
+    markPaidMock.mockResolvedValue({
+      kind: 'saved',
+      payment: { id: 7, payer: JO, receiver: SAM, amountCents: 4000, createdAt: '2026-12-11T12:00:00Z' },
+    });
+    renderTripPage();
+
+    await waitFor(() => expect(getBalancesMock).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Mark as paid: Jo pays Sam 40.00' }));
+
+    await waitFor(() => expect(getBalancesMock).toHaveBeenCalledTimes(2));
+    expect(getBalancesMock).toHaveBeenLastCalledWith(5);
+    expect(markPaidMock).toHaveBeenCalledWith(5, { payerId: JO.id, receiverId: SAM.id, amountCents: 4000 });
+  });
+
+  it('F6.AC15 a change to the people counter or the expense counter reloads the Settle up section', async () => {
+    const user = userEvent.setup();
+    // The fake people list changes when a person is added, as the server's would.
+    let people = [SAM, ALEX];
+    listPeopleMock.mockImplementation(async () => people);
+    addPersonMock.mockImplementation(async (_tripId: number, name: string) => {
+      const person = { id: 9, name };
+      people = [...people, person];
+      return { ok: true as const, person };
+    });
+    addExpenseMock.mockResolvedValue({
+      ok: true,
+      expense: {
+        id: 40,
+        description: 'Lunch',
+        amountCents: 2000,
+        payer: SAM,
+        participants: [
+          { ...SAM, shareCents: 1000 },
+          { ...ALEX, shareCents: 1000 },
+        ],
+        createdAt: '2026-12-01T12:00:00Z',
+      },
+    });
+    renderTripPage();
+
+    await waitFor(() => expect(getSettleUpMock).toHaveBeenCalledTimes(1));
+
+    // The people counter changes when a person is added through the People section.
+    await user.type(await screen.findByLabelText('Name'), 'Jo{Enter}');
+    await waitFor(() => expect(getSettleUpMock).toHaveBeenCalledTimes(2));
+    expect(getSettleUpMock).toHaveBeenLastCalledWith(5);
+
+    // The expense counter changes when an expense is added through the Expenses section.
+    await user.click(await screen.findByRole('button', { name: 'Add expense' }));
+    await user.type(screen.getByLabelText('Description'), 'Lunch');
+    await user.type(screen.getByLabelText('Amount'), '20.00');
+    await user.selectOptions(screen.getByLabelText('Paid by'), String(SAM.id));
+    await user.click(screen.getByRole('button', { name: 'Add expense' }));
+    await waitFor(() => expect(getSettleUpMock).toHaveBeenCalledTimes(3));
+    expect(getSettleUpMock).toHaveBeenLastCalledWith(5);
   });
 });
