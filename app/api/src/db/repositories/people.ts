@@ -43,10 +43,10 @@ interface PersonRow {
 export type UsageCheck = (db: Db, personId: number, ownerId: number) => boolean;
 
 /**
- * In-use checks run before a person can be removed (F3.R7). F4 adds the expense check;
- * F6 (payments) adds its own when it is built.
+ * In-use checks run before a person can be removed (F3.R7). F4 added the expense check;
+ * F6 added the payment check.
  */
-export const usageChecks: UsageCheck[] = [expenseUsesPerson];
+export const usageChecks: UsageCheck[] = [expenseUsesPerson, paymentUsesPerson];
 
 function isPersonNameUniqueViolation(err: unknown): boolean {
   if (!(err instanceof Error)) {
@@ -138,6 +138,22 @@ export function expenseUsesPerson(db: Db, personId: number, ownerId: number): bo
     'SELECT 1 FROM expenses e JOIN trips t ON t.id = e.trip_id WHERE e.payer_id = ? AND t.owner_id = ? ' +
       'UNION ' +
       'SELECT 1 FROM expense_participants ep JOIN expenses e ON e.id = ep.expense_id JOIN trips t ON t.id = e.trip_id WHERE ep.person_id = ? AND t.owner_id = ? ' +
+      'LIMIT 1',
+    [personId, ownerId, personId, ownerId],
+  );
+  return row !== undefined;
+}
+
+/**
+ * F6 usage check (F6.R10, F6.AC8): true while the person is the payer or the receiver of a recorded
+ * payment on a trip the owner has. Both halves join trips and filter by owner_id, so another user's
+ * payments never count. Values are bound as parameters only.
+ */
+export function paymentUsesPerson(db: Db, personId: number, ownerId: number): boolean {
+  const row = db.get<{ 1: number }>(
+    'SELECT 1 FROM payments p JOIN trips t ON t.id = p.trip_id WHERE p.payer_id = ? AND t.owner_id = ? ' +
+      'UNION ' +
+      'SELECT 1 FROM payments p JOIN trips t ON t.id = p.trip_id WHERE p.receiver_id = ? AND t.owner_id = ? ' +
       'LIMIT 1',
     [personId, ownerId, personId, ownerId],
   );

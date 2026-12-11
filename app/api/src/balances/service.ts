@@ -6,6 +6,7 @@ import { createLogger } from '../logger.ts';
 import type { PersonStore, StoredPerson } from '../people/store.ts';
 import { sortPeopleInOrder } from '../people/views.ts';
 import type { ExpenseStore } from '../expenses/store.ts';
+import type { PaymentStore } from '../settle-up/store.ts';
 import type { TripStore } from '../trips/store.ts';
 import { calculateBalances, checkTotalIsZero, type PersonBalance } from './calculate.ts';
 
@@ -36,6 +37,8 @@ export interface BalanceDeps {
   tripStore: Pick<TripStore, 'findTrip'>;
   peopleStore: Pick<PersonStore, 'listPeopleByTrip'>;
   expenseStore: Pick<ExpenseStore, 'listExpensesByTrip'>;
+  /** Recorded payments count in the balances (F6.R7). */
+  paymentStore: Pick<PaymentStore, 'listPaymentsByTrip'>;
   logger?: BalanceLogger;
 }
 
@@ -58,7 +61,8 @@ export function getBalances(
 
   const people = sortPeopleInOrder(deps.peopleStore.listPeopleByTrip(input.tripId, input.ownerId));
   const expenses = deps.expenseStore.listExpensesByTrip(input.tripId, input.ownerId);
-  const rows = calculateBalances(people, expenses);
+  const payments = deps.paymentStore.listPaymentsByTrip(input.tripId, input.ownerId);
+  const rows = calculateBalances(people, expenses, payments);
 
   if (!checkTotalIsZero(rows)) {
     const totalCents = rows.reduce((sum, row) => sum + row.balanceCents, 0);

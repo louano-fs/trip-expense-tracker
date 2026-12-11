@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PersonStore, StoredPerson } from '../people/store.ts';
 import type { ExpenseStore, StoredExpenseRecord } from '../expenses/store.ts';
+import type { PaymentStore, StoredPaymentRecord } from '../settle-up/store.ts';
 import type { StoredTrip, TripStore } from '../trips/store.ts';
 import { BalanceTotalError, getBalances, type BalanceDeps, type BalanceLogger } from './service.ts';
 
@@ -110,6 +111,13 @@ class FakeExpenseStore implements Pick<ExpenseStore, 'listExpensesByTrip'> {
   }
 }
 
+/** Fake payment store: no payments are recorded in these tests, so it always returns an empty list. */
+class FakePaymentStore implements Pick<PaymentStore, 'listPaymentsByTrip'> {
+  listPaymentsByTrip(_tripId: number, _ownerId: number): StoredPaymentRecord[] {
+    return [];
+  }
+}
+
 /** Log spy: records every error line so a test can check what it holds (F5.R4). */
 class SpyLogger implements BalanceLogger {
   calls: Array<{ obj: object; msg: string }> = [];
@@ -129,6 +137,7 @@ function makeDeps(
     tripStore,
     peopleStore,
     expenseStore,
+    paymentStore: new FakePaymentStore(),
     logger: options.logger,
   };
 }

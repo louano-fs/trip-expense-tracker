@@ -21,6 +21,14 @@ export interface BalanceExpense {
   shares: readonly BalanceShare[];
 }
 
+/** A recorded payment as the balance needs it: payer, receiver and amount in whole cents (F6.R7). */
+export interface BalancePayment {
+  payerId: number;
+  receiverId: number;
+  /** Whole cents. */
+  amountCents: number;
+}
+
 /** One person's balance in whole cents. Negative means the person owes (F5.R2). */
 export interface PersonBalance {
   personId: number;
@@ -32,11 +40,14 @@ export interface PersonBalance {
  * A payer with no share keeps the full amount paid (F5.AC3). A share or payment for someone not in
  * `orderedPeople` is ignored; the expense service already rejects such shares (F4.T3), so this
  * function does not guess. Rows come back in the order of `orderedPeople` (F5.R5).
+ * Each recorded payment adds its amount to the payer and subtracts it from the receiver (F6.R7),
+ * so the total stays at 0.
  * Amounts that are not whole cents are programmer errors, so they throw.
  */
 export function calculateBalances(
   orderedPeople: readonly BalancePerson[],
   expenses: readonly BalanceExpense[],
+  payments: readonly BalancePayment[] = [],
 ): PersonBalance[] {
   const balances = new Map<number, number>();
   for (const person of orderedPeople) {
@@ -62,6 +73,14 @@ export function calculateBalances(
       }
       addCents(share.personId, -share.shareCents);
     }
+  }
+
+  for (const payment of payments) {
+    if (!Number.isInteger(payment.amountCents)) {
+      throw new RangeError('amountCents must be a whole number of cents');
+    }
+    addCents(payment.payerId, payment.amountCents);
+    addCents(payment.receiverId, -payment.amountCents);
   }
 
   return orderedPeople.map((person) => ({

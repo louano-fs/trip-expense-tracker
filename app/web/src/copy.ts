@@ -102,6 +102,38 @@ export const copy = {
   balanceOwes: (amount: string) => `owes ${amount}`,
   balanceSettled: 'Settled up',
   balanceTotal: 'Total',
+  // Added in F6.T6 for the Settle up section (new copy, for review).
+  // Wording from docs/specs/features/F6-settle-up.md "States & errors" and F6.R12. goToPeople is reused from F4.
+  settleUpHeading: 'Settle up',
+  settleUpLoading: 'Loading settle-up…',
+  settleUpLoadFailed: "Couldn't load settle-up.",
+  settleUpEveryoneSettled: 'Everyone is settled up.',
+  settleUpNoPeople: 'Add people to this trip before you can settle up.',
+  markPaid: 'Mark as paid',
+  // Accessible name of the Mark as paid button on a row, for example "Mark as paid: Jo pays Sam 40.00".
+  markPaidLabel: (row: string) => `Mark as paid: ${row}`,
+  markPaidSuggestionChanged: 'The suggestions changed. Check the list and try again.',
+  markPaidPersonGone: 'One of these people is no longer on this trip. Check the list and try again.',
+  // Notice after a mark is saved, for example "Jo paid Sam 40.00.".
+  markPaidNotice: (payer: string, receiver: string, amount: string) => `${payer} paid ${receiver} ${amount}.`,
+  // Suggested row text, for example "Jo pays Sam 40.00".
+  suggestionRow: (payer: string, receiver: string, amount: string) => `${payer} pays ${receiver} ${amount}`,
+  // Added in F6.T7 for the Recorded payments list and the delete dialog (new copy, for review).
+  // Wording from docs/specs/features/F6-settle-up.md "States & errors", F6.R8 and F6.R9.
+  recordedPaymentsHeading: 'Recorded payments',
+  // Row text, for example "Jo paid Sam 40.00".
+  recordedPaymentRow: (payer: string, receiver: string, amount: string) => `${payer} paid ${receiver} ${amount}`,
+  deletePayment: 'Delete',
+  // Accessible name of the Delete button on a payment row, for example "Delete: Jo paid Sam 40.00".
+  deletePaymentLabel: (row: string) => `Delete: ${row}`,
+  deletePaymentTitle: 'Delete this payment?',
+  deletePaymentText: 'This removes the payment and changes everyone’s balance. This can’t be undone.',
+  deletePaymentConfirm: 'Delete payment',
+  deletePaymentFailed: "Couldn't delete the payment. Please try again.",
+  // Notice after a payment is deleted, for example "Jo paid Sam 40.00 removed.".
+  paymentDeletedNotice: (row: string) => `${row} removed.`,
+  // Notice when the payment was already deleted elsewhere (F6 States & errors).
+  paymentGoneNotice: 'That payment is no longer on this trip.',
 } as const;
 
 // Builds the throttle message. The wait is rounded up, as the spec requires:
