@@ -1,0 +1,4 @@
+# The session-log hook reads the logs back to rebuild usage.md and expects LF line endings.
+# Without this, core.autocrlf=true checks them out with CRLF, and the hook drops their usage rows.
+docs/activities-outputs/session-logs/*.md text eol=lf
+docs/activities-outputs/usage.md text eol=lf
