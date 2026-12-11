@@ -100,7 +100,7 @@ The F3 remove-person endpoint gains the payment in-use answer through `usageChec
 - **Builds:** F6.R8 (stored order), F6.R10 (in-use check), F6.R13 (cascade)
 - **Proves:** F6.AC8 (in-use check), F6.AC14 (order in SQL), F6.AC10 (query filter, with code review); supports F6.AC12 (code review)
 - **Depends on:** F3.T2 (`usageChecks`), F4.T2 (`expenses` table for the pattern), F2.T2 (`trips` table)
-- **Files:** `app/api/src/db/migrations/005-payments.sql`, `app/api/src/settle-up/store.ts`, `app/api/src/db/repositories/payments.ts`, `app/api/src/db/repositories/payments.test.ts`, `app/api/src/db/repositories/people.ts` (one entry in `usageChecks`), `app/api/src/db/repositories/people.test.ts` (one test added), `docs/specs/data-model.md`
+- **Files:** `app/api/src/db/migrations/005-payments.sql`, `app/api/src/settle-up/store.ts`, `app/api/src/db/repositories/payments.ts`, `app/api/src/db/repositories/payments.test.ts`, `app/api/src/db/repositories/people.ts` (one entry in `usageChecks`), `app/api/src/db/repositories/people.test.ts` (one test added, and the F4.AC12 assertion changed as below), `app/api/src/db/migrate.test.ts` (expected migration list, plus one new test), `docs/specs/data-model.md`
 - **Steps:**
   1. `005-payments.sql`: create `payments` with the columns and checks in Data and API changes; index on `trip_id`.
   2. `settle-up/store.ts`: `PaymentStore` interface with one method per repository function below, each taking `ownerId` as its last argument.
@@ -109,7 +109,7 @@ The F3 remove-person endpoint gains the payment in-use answer through `usageChec
   5. Update `docs/specs/data-model.md` with the table and the cascade rule.
 - **Tests:** With a fake `Db` that records SQL and parameters: each function uses `?` placeholders and passes values as parameters (no string joining); `insertPayment` and `deletePaymentById` send the owner ID and their SQL joins `trips` on `t.owner_id = ?` (`F6.AC10`); `listPaymentsByTrip` sends the trip ID and owner ID, joins `trips` the same way, and has `ORDER BY created_at DESC, id DESC` (`F6.AC14`, `F6.AC10`); `findPaymentOnTrip` sends the payment ID, trip ID and owner ID (`F6.AC10`); `paymentUsesPerson` sends the owner ID with both the payer and receiver queries, returns `true` when the fake `Db` returns a row for the payer query, `true` for the receiver query, and `false` when neither does (`F6.AC8`, `F6.AC10`). Existing F3 and F4 tests still pass with the extra entry. Fakes: fake `Db`. No SQLite file in unit tests.
 - **Done when:** `npm test` and `npm run typecheck` pass in `app/api`; `data-model.md` matches the migration.
-- **Needs person review:** yes (database migration; the cascade, the checks and the usage query are checked in review).
+- **Needs person review:** yes (database migration; the cascade, the checks and the usage query are checked in review). Two existing test edits, approved by the user on 2026-12-11: (a) `migrate.test.ts`, test "F1.R7 loadMigrations returns the SQL files sorted by name": the expected list gains `'005-payments'` (still an exact `toEqual`), plus one new test "F6.R13 005-payments cascades from trips and checks payer, receiver and amount"; (b) `people.test.ts`, test "F4.AC12 isPersonInUse reports true when the registered expense check finds a row": the single-call assertions become `db.calls` length 2, `calls[0]` the expense check and `calls[1]` the payment check, both with `[PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]`; the test name and the true case are unchanged.
 - **Commit:** `F6.T2: Add payments schema, repository and usage check`
 
 ### F6.T3 — Settle-up service, mark and delete, and balances with payments
@@ -234,6 +234,7 @@ The F3 remove-person endpoint gains the payment in-use answer through `usageChec
 ## Review checklist
 A person checks these in code review, because unit tests can't prove them:
 - [ ] `payments` cascades from `trips` and the trip delete runs in one transaction (F6.T2).
+- [ ] The two F6.T2 test edits match the approved wording: `migrate.test.ts` expects `'005-payments'` with an exact `toEqual`, and the F4.AC12 test in `people.test.ts` expects two calls with the expense check first and the payment check second (F6.T2).
 - [ ] `payer_id` and `receiver_id` have no cascade, and the in-use check runs before any person delete (F6.T2, F6.T4).
 - [ ] Every payment query filters by `trip_id` and joins `trips` on `t.owner_id = ?` with `ownerId` sent as a parameter, and `getSettleUp`, `markPaid`, `deletePayment` run the owner check before any read (F6.T2, F6.T3).
 - [ ] `apiGuard` runs before the service in each settle-up handler (F6.T4).
@@ -255,3 +256,4 @@ None. The spec has no open questions, and the copy was approved on 2026-11-15.
 - 2026-11-15: Plan created as Draft from the Approved F6 spec (spec version 2026-11-15).
 - 2026-11-15: Plan approved by the user, as written (8 tasks; T2 and T4 need person review).
 - 2026-12-11: Plan fixes approved by the user before the build; the plan stays Approved. (1) Owner filter on every payments repository function (`ownerId`, join on `trips.owner_id`), `settle-up/store.ts` added to T2's Files, and owner-ID checks added to T2's tests and the Review checklist. (2) T3 adds `index.ts` so the real `paymentStore` reaches the balance service, and the build and typecheck pass after T3. (3) T6 adds optional `refreshKey` and `peopleVersion` props to SettleUpSection; T8 passes TripPage's expense and people counters; one test each in T6 and T8. (4) Removed the stale "Nothing under `app/` is committed yet" sentence from the Summary and Risks.
+- 2026-12-11: F6.T2 test changes approved by the user, with exact wording as in T2's Needs person review. (a) `app/api/src/db/migrate.test.ts` gains `'005-payments'` in the expected migration list and one new test, "F6.R13 005-payments cascades from trips and checks payer, receiver and amount". (b) `app/api/src/db/repositories/people.test.ts`: the F4.AC12 "reports true when the registered expense check finds a row" test now asserts two calls (expense check, then payment check) with the same parameters. The test name and the true case are unchanged. Added `migrate.test.ts` to T2's Files.
