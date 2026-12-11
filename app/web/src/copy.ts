@@ -121,6 +121,8 @@ export const copy = {
   // Added in F6.T7 for the Recorded payments list and the delete dialog (new copy, for review).
   // Wording from docs/specs/features/F6-settle-up.md "States & errors", F6.R8 and F6.R9.
   recordedPaymentsHeading: 'Recorded payments',
+  // Shown when balances are not zero and nothing is recorded yet (F6 States & errors).
+  noPaymentsYet: 'No payments recorded yet.',
   // Row text, for example "Jo paid Sam 40.00".
   recordedPaymentRow: (payer: string, receiver: string, amount: string) => `${payer} paid ${receiver} ${amount}`,
   deletePayment: 'Delete',

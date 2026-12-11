@@ -246,6 +246,10 @@ export function SettleUpSection({
               })}
             </ul>
           )}
+          {state.payments.length === 0 && state.suggested.length > 0 && (
+            // Balances are not zero and nothing is recorded yet (F6 States & errors).
+            <p>{copy.noPaymentsYet}</p>
+          )}
           {state.payments.length > 0 && (
             // Recorded payments show even when everyone is settled up (F6 States & errors), newest first (F6.R8).
             <>

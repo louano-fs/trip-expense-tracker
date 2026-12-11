@@ -83,6 +83,22 @@ describe('F6 Settle up section', () => {
     expect(screen.queryByRole('button', { name: /Mark as paid/ })).toBeNull();
   });
 
+  it('F6.AC1 shows "No payments recorded yet." when there are suggestions and no payments', async () => {
+    getSettleUpMock.mockResolvedValue(settleUp([JO_PAYS_SAM, ALEX_PAYS_SAM]));
+    render(<SettleUpSection tripId={TRIP_ID} />);
+
+    expect(await screen.findByText('No payments recorded yet.')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Recorded payments' })).toBeNull();
+  });
+
+  it('F6.AC3 hides "No payments recorded yet." when everyone is settled up', async () => {
+    getSettleUpMock.mockResolvedValue(settleUp([]));
+    render(<SettleUpSection tripId={TRIP_ID} />);
+
+    await screen.findByText('Everyone is settled up.');
+    expect(screen.queryByText('No payments recorded yet.')).toBeNull();
+  });
+
   it('F6.R4 shows each suggestion with its names and amount, and a Mark as paid button labelled for it', async () => {
     getSettleUpMock.mockResolvedValue(settleUp([JO_PAYS_SAM, ALEX_PAYS_SAM]));
     render(<SettleUpSection tripId={TRIP_ID} />);
@@ -283,6 +299,14 @@ describe('F6 Recorded payments and delete payment', () => {
     ]);
     expect(screen.getByRole('button', { name: 'Delete: Jo paid Sam 40.00' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete: Alex paid Sam 10.00' })).toBeTruthy();
+  });
+
+  it('F6.AC2 hides "No payments recorded yet." once a payment is recorded', async () => {
+    getSettleUpMock.mockResolvedValue(withPayments([ALEX_PAYS_SAM], [PAYMENT_JO]));
+    render(<SettleUpSection tripId={TRIP_ID} />);
+
+    await screen.findByRole('list', { name: 'Recorded payments' });
+    expect(screen.queryByText('No payments recorded yet.')).toBeNull();
   });
 
   it('F6.AC7 Delete then Delete payment calls deletePayment once, fires onChanged, shows the notice and refreshes', async () => {
