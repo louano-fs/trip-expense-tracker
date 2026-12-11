@@ -296,7 +296,7 @@ describe('F4 trip page expenses section', () => {
     vi.unstubAllGlobals();
   });
 
-  it('F4.AC18 a found trip shows the Expenses section and the Balances section, not the old sentence', async () => {
+  it('F4.AC18 F5.AC12 a found trip shows the Expenses section and the Balances section, not the old sentence', async () => {
     renderTripPage();
 
     expect(await screen.findByRole('heading', { name: 'Expenses' })).toBeTruthy();
@@ -400,5 +400,25 @@ describe('F5 trip page balances section', () => {
     expect(await within(balancesSection()).findByText('is owed 10.00')).toBeTruthy();
     expect(within(balancesSection()).getByText('owes 10.00')).toBeTruthy();
     expect(within(balancesSection()).getByText('Total').parentElement?.textContent).toBe('Total 0.00');
+  });
+
+  it('F5.R8 after a person is added on the page, the balances are read again', async () => {
+    const user = userEvent.setup();
+    // The fake people list changes when a person is added, as the server's would. Both sections read it.
+    let people: Person[] = [SAM, ALEX];
+    listPeopleMock.mockImplementation(async () => people);
+    addPersonMock.mockImplementation(async (_tripId: number, name: string) => {
+      const person: Person = { id: 3, name };
+      people = [...people, person];
+      return { ok: true as const, person };
+    });
+    getBalancesMock.mockResolvedValue(NO_BALANCES);
+    renderTripPage();
+
+    await waitFor(() => expect(getBalancesMock).toHaveBeenCalledTimes(1));
+    await user.type(await screen.findByLabelText('Name'), 'Jo{Enter}');
+
+    await waitFor(() => expect(getBalancesMock).toHaveBeenCalledTimes(2));
+    expect(getBalancesMock).toHaveBeenLastCalledWith(5);
   });
 });

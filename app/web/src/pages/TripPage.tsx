@@ -182,6 +182,7 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
       <BalancesSection
         tripId={trip.id}
         refreshKey={expenseVersion}
+        peopleVersion={peopleVersion}
         onSessionEnded={endSession}
         onTripGone={tripGone}
       />

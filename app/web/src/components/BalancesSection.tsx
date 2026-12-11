@@ -27,24 +27,35 @@ export interface BalancesSectionProps {
   onTripGone?: () => void;
   /** Changes when an expense is added or deleted. A change reloads the balances (F5.R8). */
   refreshKey?: number;
+  /** Changes when a person is added or removed. A change reloads the balances (F5.R8). */
+  peopleVersion?: number;
 }
 
 // Balances section of the trip page (F5.R2, F5.R4, F5.R5, F5.R8, F5.R10). One row per person, in the order
 // the server returns them (the order people were added). The total line always reads 0.00 (F5.R4).
 // With no people there are no rows and no total, only the message and a link to People (F5.AC9).
 // With people but no expenses, a note under the heading says so (F5.AC8).
-export function BalancesSection({ tripId, onSessionEnded, onTripGone, refreshKey = 0 }: BalancesSectionProps) {
+export function BalancesSection({
+  tripId,
+  onSessionEnded,
+  onTripGone,
+  refreshKey = 0,
+  peopleVersion = 0,
+}: BalancesSectionProps) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<HTMLButtonElement>(null);
-  // The trip, retry and refresh values of the last effect run, to tell a refresh from a first load or retry.
-  const lastRun = useRef({ tripId, attempt, refreshKey });
+  // The trip, retry, refresh and people values of the last effect run, to tell a refresh from a first load or retry.
+  const lastRun = useRef({ tripId, attempt, refreshKey, peopleVersion });
 
   useEffect(() => {
     let active = true;
     const prev = lastRun.current;
-    const isRefresh = prev.tripId === tripId && prev.attempt === attempt && prev.refreshKey !== refreshKey;
-    lastRun.current = { tripId, attempt, refreshKey };
+    const isRefresh =
+      prev.tripId === tripId &&
+      prev.attempt === attempt &&
+      (prev.refreshKey !== refreshKey || prev.peopleVersion !== peopleVersion);
+    lastRun.current = { tripId, attempt, refreshKey, peopleVersion };
     // F5 States & errors: a refresh keeps the current rows on screen until the new balances arrive.
     // Only a first load, a trip change or "Try again" shows the loading text.
     setState((current) => (isRefresh && current.kind === 'loaded' ? current : { kind: 'loading' }));
@@ -79,7 +90,7 @@ export function BalancesSection({ tripId, onSessionEnded, onTripGone, refreshKey
     return () => {
       active = false;
     };
-  }, [tripId, attempt, refreshKey]);
+  }, [tripId, attempt, refreshKey, peopleVersion]);
 
   // After a failed load, focus stays on "Try again" so keyboard users can retry.
   useEffect(() => {
