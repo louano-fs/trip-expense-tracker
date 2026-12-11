@@ -3,6 +3,7 @@ import {
   getSettleUp,
   markPaid,
   type MarkPaidInput,
+  type RecordedPayment,
   type SuggestedPayment,
 } from '../api/settleUp';
 import { listPeople, type Person } from '../api/people';
@@ -10,10 +11,11 @@ import { ApiError } from '../api/client';
 import { copy } from '../copy';
 import { formatSuggestion } from '../settle-up/formatSuggestion';
 import { formatCents } from '../expenses/expenseInput';
+import { DeletePaymentDialog } from './DeletePaymentDialog';
 
 type LoadState =
   | { kind: 'loading' }
-  | { kind: 'loaded'; suggested: SuggestedPayment[]; people: Person[] }
+  | { kind: 'loaded'; suggested: SuggestedPayment[]; payments: RecordedPayment[]; people: Person[] }
   | { kind: 'failed' };
 
 // The message under the list after a mark: an error (alert) or the success notice (status).
@@ -22,6 +24,11 @@ type MarkMessage = { kind: 'error' | 'notice'; text: string } | null;
 // Identifies one suggested row. Two rows with the same payer, receiver and amount are the same suggestion.
 function rowKey(row: SuggestedPayment): string {
   return `${row.payer.id}:${row.receiver.id}:${row.amountCents}`;
+}
+
+// Row text of a recorded payment, for example "Jo paid Sam 40.00" (F6.R8).
+function paymentText(payment: RecordedPayment): string {
+  return copy.recordedPaymentRow(payment.payer.name, payment.receiver.name, formatCents(payment.amountCents));
 }
 
 export interface SettleUpSectionProps {
@@ -59,6 +66,10 @@ export function SettleUpSection({
   // Keys of marks in flight. A ref, so a second click before the re-render is ignored too.
   const inFlight = useRef(new Set<string>());
   const retryRef = useRef<HTMLButtonElement>(null);
+  // The recorded payment whose delete dialog is open, or null when no dialog is open (F6.R9).
+  const [deleting, setDeleting] = useState<RecordedPayment | null>(null);
+  // The Delete button of each recorded payment, so focus can return to it when the dialog closes (accessibility).
+  const deleteButtons = useRef<Map<number, HTMLButtonElement>>(new Map());
   // The trip, reload, refresh and people values of the last effect run, to tell a refresh from a first load.
   const lastRun = useRef({ tripId, reloadCount, refreshKey, peopleVersion });
 
@@ -81,11 +92,11 @@ export function SettleUpSection({
           return;
         }
         // Both results must have the expected shape. Anything else is shown as a failure, never as suggestions.
-        if (!Array.isArray(result.suggested) || !Array.isArray(people)) {
+        if (!Array.isArray(result.suggested) || !Array.isArray(result.payments) || !Array.isArray(people)) {
           setState({ kind: 'failed' });
           return;
         }
-        setState({ kind: 'loaded', suggested: result.suggested, people });
+        setState({ kind: 'loaded', suggested: result.suggested, payments: result.payments, people });
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -110,6 +121,35 @@ export function SettleUpSection({
 
   function reload() {
     setReloadCount((n) => n + 1);
+  }
+
+  // Opens the delete dialog for one recorded payment (F6.R9).
+  function openDelete(payment: RecordedPayment) {
+    setMessage(null);
+    setDeleting(payment);
+  }
+
+  // Closing without deleting returns focus to that payment's Delete button (accessibility).
+  function closeDelete() {
+    const payment = deleting;
+    setDeleting(null);
+    if (payment !== null) deleteButtons.current.get(payment.id)?.focus();
+  }
+
+  // F6.AC7: the dialog closes, the lists and balances refresh, and the notice names the payment.
+  function handleDeleted(payment: RecordedPayment) {
+    setDeleting(null);
+    setMessage({ kind: 'notice', text: copy.paymentDeletedNotice(paymentText(payment)) });
+    reload();
+    onChanged?.();
+  }
+
+  // F6 States & errors: the payment is already gone, so the dialog closes, the lists refresh and the notice says so.
+  function handleDeleteNotFound() {
+    setDeleting(null);
+    setMessage({ kind: 'notice', text: copy.paymentGoneNotice });
+    reload();
+    onChanged?.();
   }
 
   async function handleMark(row: SuggestedPayment) {
@@ -205,6 +245,44 @@ export function SettleUpSection({
                 );
               })}
             </ul>
+          )}
+          {state.payments.length > 0 && (
+            // Recorded payments show even when everyone is settled up (F6 States & errors), newest first (F6.R8).
+            <>
+              <h3>{copy.recordedPaymentsHeading}</h3>
+              <ul aria-label={copy.recordedPaymentsHeading}>
+                {state.payments.map((payment) => {
+                  const text = paymentText(payment);
+                  return (
+                    <li key={payment.id}>
+                      <span>{text}</span>{' '}
+                      <button
+                        type="button"
+                        aria-label={copy.deletePaymentLabel(text)}
+                        onClick={() => openDelete(payment)}
+                        ref={(element) => {
+                          if (element) deleteButtons.current.set(payment.id, element);
+                          else deleteButtons.current.delete(payment.id);
+                        }}
+                      >
+                        {copy.deletePayment}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          {deleting !== null && (
+            <DeletePaymentDialog
+              tripId={tripId}
+              paymentId={deleting.id}
+              paymentText={paymentText(deleting)}
+              onCancel={closeDelete}
+              onDeleted={() => handleDeleted(deleting)}
+              onNotFound={handleDeleteNotFound}
+              onSessionEnded={() => onSessionEnded?.()}
+            />
           )}
         </>
       )}

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getSettleUp, markPaid, type SettleUpResponse, type SuggestedPayment } from '../api/settleUp';
+import {
+  deletePayment,
+  getSettleUp,
+  markPaid,
+  type RecordedPayment,
+  type SettleUpResponse,
+  type SuggestedPayment,
+} from '../api/settleUp';
 import { listPeople, type Person } from '../api/people';
 import { ApiError } from '../api/client';
 import { SettleUpSection } from './SettleUpSection';
@@ -225,5 +232,120 @@ describe('F6 Settle up section', () => {
 
     pending.resolve(settleUp([]));
     expect(await screen.findByText('Everyone is settled up.')).toBeTruthy();
+  });
+});
+
+// Recorded payments and the delete dialog (F6.T7). Payments are given in the order the server returns them.
+const deletePaymentMock = vi.mocked(deletePayment);
+
+const PAYMENT_JO: RecordedPayment = {
+  id: 21,
+  payer: JO,
+  receiver: SAM,
+  amountCents: 4000,
+  createdAt: '2026-12-11T12:00:00Z',
+};
+const PAYMENT_ALEX: RecordedPayment = {
+  id: 20,
+  payer: ALEX,
+  receiver: SAM,
+  amountCents: 1000,
+  createdAt: '2026-12-11T11:00:00Z',
+};
+
+function withPayments(suggested: SuggestedPayment[], payments: RecordedPayment[]): SettleUpResponse {
+  return { suggested, payments };
+}
+
+describe('F6 Recorded payments and delete payment', () => {
+  let onChanged: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    getSettleUpMock.mockReset();
+    deletePaymentMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([SAM, ALEX, JO]);
+    onChanged = vi.fn();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('F6.AC14 shows recorded payments in the order returned, each with a Delete button labelled for it', async () => {
+    getSettleUpMock.mockResolvedValue(withPayments([], [PAYMENT_JO, PAYMENT_ALEX]));
+    render(<SettleUpSection tripId={TRIP_ID} />);
+
+    const list = await screen.findByRole('list', { name: 'Recorded payments' });
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Jo paid Sam 40.00 Delete',
+      'Alex paid Sam 10.00 Delete',
+    ]);
+    expect(screen.getByRole('button', { name: 'Delete: Jo paid Sam 40.00' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete: Alex paid Sam 10.00' })).toBeTruthy();
+  });
+
+  it('F6.AC7 Delete then Delete payment calls deletePayment once, fires onChanged, shows the notice and refreshes', async () => {
+    getSettleUpMock.mockResolvedValueOnce(withPayments([], [PAYMENT_JO]));
+    getSettleUpMock.mockResolvedValueOnce(withPayments([], []));
+    deletePaymentMock.mockResolvedValue('deleted');
+    const user = userEvent.setup();
+    render(<SettleUpSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this payment?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete payment' }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(deletePaymentMock).toHaveBeenCalledTimes(1);
+    expect(deletePaymentMock).toHaveBeenCalledWith(TRIP_ID, PAYMENT_JO.id);
+    expect(await screen.findByText('Jo paid Sam 40.00 removed.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(getSettleUpMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('F6.AC7 Cancel makes no deletePayment call, closes the dialog and returns focus to that row Delete button', async () => {
+    getSettleUpMock.mockResolvedValue(withPayments([], [PAYMENT_JO]));
+    const user = userEvent.setup();
+    render(<SettleUpSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this payment?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deletePaymentMock).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+  });
+
+  it('F6.AC7 Escape makes no deletePayment call, closes the dialog and returns focus to that row Delete button', async () => {
+    getSettleUpMock.mockResolvedValue(withPayments([], [PAYMENT_JO]));
+    const user = userEvent.setup();
+    render(<SettleUpSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+    await screen.findByRole('dialog', { name: 'Delete this payment?' });
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deletePaymentMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+  });
+
+  it('F6.AC7 a payment already gone (404) closes the dialog, refreshes the list and shows the notice', async () => {
+    getSettleUpMock.mockResolvedValueOnce(withPayments([], [PAYMENT_JO]));
+    getSettleUpMock.mockResolvedValueOnce(withPayments([], []));
+    deletePaymentMock.mockResolvedValue('not-found');
+    const user = userEvent.setup();
+    render(<SettleUpSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete: Jo paid Sam 40.00' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this payment?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete payment' }));
+
+    expect(await screen.findByText('That payment is no longer on this trip.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(getSettleUpMock).toHaveBeenCalledTimes(2);
   });
 });
