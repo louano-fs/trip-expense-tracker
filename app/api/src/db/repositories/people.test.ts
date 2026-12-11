@@ -8,6 +8,7 @@ import {
   isPersonInUse,
   isPersonInUseBy,
   listPeopleByTrip,
+  paymentUsesPerson,
   type UsageCheck,
 } from './people.ts';
 import type { Db, RunResult, SqlValue } from '../open.ts';
@@ -346,11 +347,41 @@ describe('F4.AC12 expense usage check', () => {
     const db = new FakeDb();
 
     expect(isPersonInUse(db, PERSON_ID, OWNER_ID)).toBe(false);
-    expect(db.calls).toHaveLength(1);
-    expectParameterised(db.lastCall(), [PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+    expect(db.calls).toHaveLength(2);
+    expect(db.calls[0]).toBeDefined();
+    expectParameterised(db.calls[0] as Call, [PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+    expect(db.calls[0]?.sql).toContain('FROM expenses e JOIN trips t');
+    expect(db.calls[1]?.params).toEqual([PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+    expect(db.calls[1]?.sql).toContain('FROM payments p JOIN trips t');
 
     db.rows = [{ 1: 1 }];
     expect(isPersonInUse(db, PERSON_ID, OWNER_ID)).toBe(true);
+  });
+});
+
+describe('F6.AC8 payment usage check', () => {
+  it('F6.AC8 paymentUsesPerson is true for a payer or receiver row, false when neither matches, and filters both halves by owner through trips', () => {
+    const db = new FakeDb();
+
+    expect(paymentUsesPerson(db, PERSON_ID, OWNER_ID)).toBe(false);
+    expectParameterised(db.lastCall(), [PERSON_ID, OWNER_ID, PERSON_ID, OWNER_ID]);
+
+    const [payerHalf, receiverHalf] = db.lastCall().sql.split('UNION');
+    expect(payerHalf).toContain('FROM payments p JOIN trips t ON t.id = p.trip_id WHERE p.payer_id = ? AND t.owner_id = ?');
+    expect(receiverHalf).toContain('FROM payments p JOIN trips t ON t.id = p.trip_id WHERE p.receiver_id = ? AND t.owner_id = ?');
+
+    db.rows = [{ 1: 1 }];
+    expect(paymentUsesPerson(db, PERSON_ID, OWNER_ID)).toBe(true);
+  });
+
+  it('F6.AC8 paymentUsesPerson sends the owner ID as a parameter, not in the SQL text, so another user never counts', () => {
+    const db = new FakeDb();
+    const otherOwner = 99;
+
+    expect(paymentUsesPerson(db, PERSON_ID, otherOwner)).toBe(false);
+
+    expect(db.lastCall().params).toEqual([PERSON_ID, otherOwner, PERSON_ID, otherOwner]);
+    expect(db.lastCall().sql).not.toContain(String(otherOwner));
   });
 });
 

@@ -55,13 +55,15 @@ export interface ExpensesSectionProps {
   onSessionEnded?: () => void;
   /** Called when a request gets 404 for the trip: the trip is gone, so the parent shows the not-found state. */
   onTripGone?: () => void;
+  /** Called after an expense is added or deleted successfully, so the parent can refresh the balances (F5.R8). */
+  onChanged?: () => void;
 }
 
 // Expenses section of the trip page (F4.R1, F4.R8, F4.R9). The list shows expenses in the order the
 // server returns them, newest first. The add form checks each field for instant feedback (F4.R2 to
 // F4.R5), and the server checks again. A guard ref stops a second request while one is running
 // (double click). Deleting goes through a confirmation dialog (F4.R10, F4.AC11, F4.AC13).
-export function ExpensesSection({ tripId, peopleVersion = 0, onSessionEnded, onTripGone }: ExpensesSectionProps) {
+export function ExpensesSection({ tripId, peopleVersion = 0, onSessionEnded, onTripGone, onChanged }: ExpensesSectionProps) {
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // The people version the section last loaded for. A different value means the People section changed.
@@ -224,6 +226,7 @@ export function ExpensesSection({ tripId, peopleVersion = 0, onSessionEnded, onT
         : current,
     );
     setNotice(deletedNotice(expense.description));
+    onChanged?.();
   }
 
   // F4 States & errors: the expense is already gone, so the dialog closes, the list refreshes and the notice says so.
@@ -294,6 +297,7 @@ export function ExpensesSection({ tripId, peopleVersion = 0, onSessionEnded, onT
         setNotice(copy.expenseAdded(added.description));
         returnFocusRef.current = true;
         setFormOpen(false);
+        onChanged?.();
         return;
       }
       // A payer or sharer removed in another tab shows as a form-level alert, not under a field (F4.AC14).

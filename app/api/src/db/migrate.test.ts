@@ -150,6 +150,21 @@ describe('F1.R7 migrations (data model support)', () => {
   it('F1.R7 loadMigrations returns the SQL files sorted by name', () => {
     const loaded = loadMigrations(MIGRATIONS_DIR);
 
-    expect(loaded.map((m) => m.id)).toEqual(['001-auth', '002-trips', '003-people', '004-expenses']);
+    expect(loaded.map((m) => m.id)).toEqual([
+      '001-auth',
+      '002-trips',
+      '003-people',
+      '004-expenses',
+      '005-payments',
+    ]);
+  });
+
+  it('F6.R13 005-payments cascades from trips and checks payer, receiver and amount', () => {
+    const payments = loadMigrations(MIGRATIONS_DIR).find((m) => m.id === '005-payments');
+
+    expect(payments).toBeDefined();
+    expect(payments?.sql).toContain('trip_id INTEGER NOT NULL REFERENCES trips (id) ON DELETE CASCADE');
+    expect(payments?.sql).toContain('CHECK (payer_id <> receiver_id)');
+    expect(payments?.sql).toContain('CHECK (amount_cents > 0)');
   });
 });

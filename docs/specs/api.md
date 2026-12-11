@@ -193,6 +193,71 @@ Request: none.
 | 401 | Logged out (see above) | as above |
 | 404 | Trip or expense does not exist, the trip belongs to another user, or the expense is not on this trip; nothing changes | `{ "error": "Not found" }` (the same body in every case) |
 
+## Balances (F5)
+
+The balance endpoint needs a live session (F1.R10) and works on one trip the logged-in user owns (F5.R6). Balances are calculated from the trip's people and expenses on each read; nothing is stored (F5.R7). Amounts are whole cents (integers). Responses contain no `owner_id` and no data about other users (F5.R11, F5.AC11). There is no endpoint that writes balances.
+
+### Logged-out balance requests (F1.R10, F5.AC10)
+Called with no cookie or an expired session, the endpoint returns the same `401` as the trip endpoints (see "Logged-out trip requests" above). The 401 body never contains balance data.
+
+### GET /api/trips/:id/balances
+The balances of the trip, in the order people were added (F5.R5). `balanceCents` is negative when the person owes (F5.R2). `totalCents` is always `0` (F5.R4). `expenseCount` is the number of expenses on the trip (F5.AC8); it is `0` when there are none.
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 200 | Trip exists and the user owns it | `{ "balances": [{ "person": { "id": number, "name": string }, "balanceCents": number }], "totalCents": 0, "expenseCount": number }`; `balances` is an empty array when the trip has no people |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }` (the same body in every case) |
+
+A balance total that is not zero is never returned; the request gets the generic `500` below and the error is logged with the trip ID and the total only (F5.R4).
+
+## Settle-up (F6)
+
+Every settle-up endpoint needs a live session (F1.R10) and works on one trip the logged-in user owns (F6.R11). A trip that is missing or belongs to another user, and a payment ID that is not on that trip, get the same `404` with no data. Amounts are whole cents (integers). Responses contain no `owner_id` and no data about other users (F6.R14, F6.AC13). Suggested payments are calculated on each read from the trip's people, expenses and payments; nothing about suggestions is stored (F6.R1, F6.R7).
+
+### Logged-out settle-up requests (F1.R10, F6.AC11)
+Every settle-up endpoint, called with no cookie or an expired session, returns the same `401` as the trip endpoints (see "Logged-out trip requests" above). The 401 body never contains settle-up data.
+
+### GET /api/trips/:id/settle-up
+The suggested payments and the recorded payments of the trip (F6.R1, F6.R8). `suggested` lists who should pay whom and how much; `payments` is newest first, ties by ID. Each `amountCents` is a whole number of cents.
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 200 | Trip exists and the user owns it | `{ "suggested": [{ "payer": { "id": number, "name": string }, "receiver": { "id": number, "name": string }, "amountCents": number }], "payments": [{ "id": number, "payer": { "id": number, "name": string }, "receiver": { "id": number, "name": string }, "amountCents": number, "createdAt": string }] }`; each list is an empty array when there are none |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }` (the same body in every case) |
+
+### POST /api/trips/:id/payments
+Records a suggested payment as paid, for its full amount (F6.R4, F6.R5, F6.R6). The request must match a suggestion from the current list. The payer and receiver must be people on this trip, and they must be different people. The payment is saved with its time from the server clock, in UTC.
+
+Request: `{ "payerId": number, "receiverId": number, "amountCents": number }`
+
+| Status | When | Body |
+|---|---|---|
+| 201 | The payer and receiver are on the trip and the request matches a current suggestion | `{ "payment": { "id": number, "payer": { "id": number, "name": string }, "receiver": { "id": number, "name": string }, "amountCents": number, "createdAt": string } }` |
+| 400 | A payer or receiver ID is missing or invalid, the payer and receiver are the same person, or the amount is not a whole number of cents above zero | `{ "field": "payerId" \| "receiverId" \| "amountCents", "message": string }`; no payment is saved |
+| 400 | A payer or receiver is not a person on this trip | `{ "error": "One of these people is no longer on this trip. Check the list and try again." }`; no payment is saved |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }`; no payment is saved |
+| 409 | The suggestion no longer matches the current balances (for example after an expense changed in another tab) | `{ "error": "The suggestions changed. Check the list and try again." }`; no payment is saved |
+
+The `message` for a `400` on input is one of the F6 spec messages ("Choose who paid.", "Choose who received the payment.", "The payer and receiver must be different people.", "Amount must be more than zero.", "Amount must be a whole number of cents."). A missing or non-number value is treated as invalid for that field.
+
+### DELETE /api/trips/:id/payments/:paymentId
+Deletes one recorded payment on a trip the user owns (F6.R9). Deleting a payment frees the people in it for removal (F6.R10).
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 204 | Trip and payment exist, the user owns the trip, and the payment is on that trip; the payment is removed | No body |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip or payment does not exist, the trip belongs to another user, or the payment is not on this trip; nothing changes | `{ "error": "Not found" }` (the same body in every case) |
+
 ## Errors
 
 Unexpected failures return `500` with `{ "error": "Something went wrong. Please try again." }`. The request body and cookies are never logged.

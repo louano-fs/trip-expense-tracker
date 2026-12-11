@@ -2,18 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { getTrip, type Trip } from '../api/trips';
 import { ApiError } from '../api/client';
+import { BalancesSection } from '../components/BalancesSection';
 import { DeleteTripDialog } from '../components/DeleteTripDialog';
 import { ExpensesSection } from '../components/ExpensesSection';
 import { PeopleSection } from '../components/PeopleSection';
 import { RequireSession } from '../components/RequireSession';
+import { SettleUpSection } from '../components/SettleUpSection';
 import { copy } from '../copy';
 import { formatCreatedDate } from '../format/date';
 
 // Copy for the trip page (F2.R7, F2.R12). Added in F2.T8 (new copy, for review). Wording from F2-trips.md.
 const tripCopy = {
   loading: 'Loading trip…',
-  // F4.R15: the expense part is now the Expenses section; only the balance text stays.
-  placeholder: 'Balances will appear here.',
   deleteTrip: 'Delete trip',
   backToTrips: 'Back to trips',
   notFoundHeading: 'Trip not found',
@@ -62,6 +62,9 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
   const [confirming, setConfirming] = useState(false);
   // Goes up when the People section adds or removes a person, so the Expenses section reloads its people (F4.R5).
   const [peopleVersion, setPeopleVersion] = useState(0);
+  // Goes up when the Expenses section adds or deletes an expense, or when Settle up records or deletes a payment,
+  // so the Balances section reloads (F5.R8, F6.R4).
+  const [expenseVersion, setExpenseVersion] = useState(0);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   // Set when the dialog closes without deleting, so focus returns to "Delete trip" (accessibility).
   const returnFocusRef = useRef(false);
@@ -125,6 +128,10 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
     setPeopleVersion((version) => version + 1);
   }
 
+  function expensesChanged() {
+    setExpenseVersion((version) => version + 1);
+  }
+
   if (state.kind === 'ended') {
     return <Navigate to="/login" replace />;
   }
@@ -172,8 +179,24 @@ function TripScreen({ id, onSessionChange }: TripScreenProps) {
         peopleVersion={peopleVersion}
         onSessionEnded={endSession}
         onTripGone={tripGone}
+        onChanged={expensesChanged}
       />
-      <p>{tripCopy.placeholder}</p>
+      <BalancesSection
+        tripId={trip.id}
+        refreshKey={expenseVersion}
+        peopleVersion={peopleVersion}
+        onSessionEnded={endSession}
+        onTripGone={tripGone}
+      />
+      {/* F6.R12: the Settle up section sits below Balances. A mark or delete bumps expenseVersion, so Balances reloads. */}
+      <SettleUpSection
+        tripId={trip.id}
+        refreshKey={expenseVersion}
+        peopleVersion={peopleVersion}
+        onSessionEnded={endSession}
+        onTripGone={tripGone}
+        onChanged={expensesChanged}
+      />
       <button ref={deleteButtonRef} type="button" onClick={() => setConfirming(true)}>
         {tripCopy.deleteTrip}
       </button>

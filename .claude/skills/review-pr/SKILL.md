@@ -37,7 +37,7 @@ Each item below is a **blocking** finding if the diff breaks it. Check every cha
 - A caught error that is dropped, logged and forgotten, or turned into success. Errors must be handled or passed to the Express error handler (CLAUDE.md, Conventions).
 
 **Secrets and personal data**
-- Passwords, password hashes, tokens, session IDs, API keys, `.env` values, or `.claude/settings.local.json` contents added to code, config, tests, fixtures, docs or logs.
+- Passwords, password hashes, tokens, session IDs, API keys, `.env` values, or `.claude/settings.local.json` contents added to code, config, tests, fixtures, docs or logs. "Session IDs" here means the app's login sessions. The one exception is the Claude Code session ID in the header of a hook-generated session log (see "Activity outputs" below).
 - A new `.env` file, or a change to one, committed to the repo.
 - Passwords, tokens, keys or personal data written to a log line, an error message or a response body.
 - Passwords stored in plain text instead of as a hash.
@@ -63,6 +63,14 @@ Each item below is a **blocking** finding if the diff breaks it. Check every cha
 **Policy areas that need a person**
 - Changes to authentication, secrets or env files, database migrations, CI or deployment config, or test deletion are not a finding by themselves. Mark the PR **needs person review** in review.md and name the files. They still must pass the other checks.
 
+**Activity outputs**
+
+`docs/activities-outputs/session-logs/*.md` and `docs/activities-outputs/usage.md` are written by the session-log hook (`.claude/hooks/session-log.mjs`) after every turn, and `docs/activities-outputs/README.md` says to commit them. `/feature-loop` commits them on purpose, as `F<N>: Session logs and usage`. For these files only:
+- They are expected in a feature PR. They are not out of scope, need no tests, need no plan entry and do not make the PR **needs person review**.
+- The `Session ID:` line in a session log is a local Claude Code session ID, not an app login session. It is not a secrets finding. The files can't be redacted, because the hook rewrites them.
+- Everything else in section 2 still applies to them: an API key, token, password, `.env` value or other secret anywhere in these files is still a blocking finding.
+- In `usage.md`, a removed row (a line present in the base branch and gone in the PR) is a non-blocking finding: the hook may have dropped it by mistake. Added or updated rows are not findings.
+
 ## 3. Acceptance-criteria check
 
 For the feature the PR builds:
@@ -86,7 +94,7 @@ A test that names an AC but does not check it (for example, an empty body, or an
 - **Front-end tests:** component tests use jsdom with React Testing Library.
 - **Dependencies:** a new library not listed in CLAUDE.md, with no plan decision behind it, is a finding.
 - **Docs:** an endpoint or table change updates `docs/specs/api.md` or `docs/specs/data-model.md`.
-- **Commit subjects:** each commit in the PR starts with its task ID (`F<N>.T<k>: …`).
+- **Commit subjects:** each commit that builds a task starts with its task ID (`F<N>.T<k>: …`). A commit starting `F<N>: ` (no task number) is expected when it changes only the feature's plan, the activity outputs, or fixes asked for in a review. It is not a finding.
 - **Typecheck:** `npm run typecheck` passes in each app the diff touches, when the workflow reports it.
 - **Strict TypeScript:** no new `any` without a comment that says why; no `@ts-ignore` without a reason.
 - **Code quality:** rules and calculations placed in plain functions so unit tests can call them without fakes of the database or server (CLAUDE.md, Conventions).

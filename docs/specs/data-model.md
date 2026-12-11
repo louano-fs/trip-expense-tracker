@@ -1,6 +1,6 @@
 # Data model
 
-_Kept up to date with the migrations in `app/api/src/db/migrations/`. Last updated with F4.T2._
+_Kept up to date with the migrations in `app/api/src/db/migrations/`. Last updated with F6.T2._
 
 Database: SQLite, one file, foreign keys on (`PRAGMA foreign_keys = ON`), WAL journal mode.
 Times are stored as UTC ISO 8601 text (for example `2026-11-24T10:00:00.000Z`).
@@ -99,6 +99,26 @@ Cascade (F4.R11): expenses cascade from `trips.id`, and shares cascade from `exp
 
 In-use check (F4.R12): `expenseUsesPerson(db, personId, ownerId)` in `repositories/people.ts` returns true when the person is the payer of an expense or a participant in one, on a trip the owner has. Both halves join `trips` and filter on `owner_id`, with parameters only. It is registered in `usageChecks`, and `UsageCheck` takes the owner ID as its last argument (F3.R7, F4.AC13).
 
+## Migration `005-payments` (F6)
+
+Amounts are whole cents in `INTEGER` columns. Times are UTC ISO 8601 text.
+
+### `payments`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER, primary key `AUTOINCREMENT` | Row id; never reused, so the stored order stays stable |
+| `trip_id` | INTEGER, not null, FK to `trips.id` | `ON DELETE CASCADE` (F6.R13); indexed (`payments_trip_id_idx`) |
+| `payer_id` | INTEGER, not null, FK to `people.id` | No cascade (F6.R10); a person in a payment cannot be deleted by the database |
+| `receiver_id` | INTEGER, not null, FK to `people.id` | No cascade (F6.R10) |
+| `amount_cents` | INTEGER, not null | `CHECK (amount_cents > 0)` (F6.R5) |
+| `created_at` | TEXT, not null | UTC ISO 8601, supplied by the caller's clock; no default. Listing order is `created_at` DESC, then `id` DESC (F6.R8) |
+
+Checks: `CHECK (payer_id <> receiver_id)` (F6.R5). This is a database check; a payment to oneself is also refused by the service with `400`.
+
+Cascade (F6.R13): payments cascade from `trips.id`. Deleting a trip deletes its payments in the same transaction. Payments have no owner column; ownership is checked through `trips`. Payments are not linked to expenses, so deleting an expense does not change payments.
+
+In-use check (F6.R10): `paymentUsesPerson(db, personId, ownerId)` in `repositories/people.ts` returns true when the person is the payer or the receiver of a payment on a trip the owner has. Both halves join `trips` and filter on `owner_id`, with parameters only. It is registered in `usageChecks` after `expenseUsesPerson` (F3.R7, F6.AC8).
+
 ## Repositories
 Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders only:
 - `users.ts`: `insertUser`, `findUserByEmail`. `insertUser` throws `EmailTakenError` on a unique violation of `users.email`.
@@ -106,4 +126,5 @@ Functions in `app/api/src/db/repositories/` take a `Db` and use `?` placeholders
 - `throttle.ts`: `getThrottle`, `saveThrottle`, `clearThrottle`.
 - `trips.ts`: `insertTrip`, `listTripsByOwner`, `findTripForOwner`, `deleteTripById`. The list and find functions always filter by `owner_id`.
 - `people.ts`: `insertPerson` (throws `DuplicatePersonError` on a unique violation of `people_trip_name_key`), `listPeopleByTrip`, `findPersonOnTrip`, `deletePersonById`, `isPersonInUse(db, personId, ownerId)` (runs `usageChecks`), `expenseUsesPerson(db, personId, ownerId)` (F4 usage check, owner-filtered through `trips`). The list and find functions filter by `trip_id`; ownership is checked through the trip.
+- `payments.ts`: `insertPayment` (INSERT ... SELECT from `trips t` on `t.owner_id`), `listPaymentsByTrip` (newest first, with payer and receiver names), `findPaymentOnTrip`, `deletePaymentById`. Every query filters by `owner_id` through `trips`.
 - `expenses.ts`: `insertExpense` and `insertShare` (both write only through a join to `trips` on `owner_id`), `listExpensesByTrip` (newest first, with payer name and shares), `findExpenseOnTrip`, `deleteExpenseById`. Every query filters by `owner_id` through `trips`.
