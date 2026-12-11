@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitEqually } from '../expenses/money.ts';
-import { calculateBalances, checkTotalIsZero, type BalanceExpense } from './calculate.ts';
+import { calculateBalances, checkTotalIsZero, type BalanceExpense, type BalancePayment } from './calculate.ts';
 
 // People in the order they were added to the trip (F5.R5). Pure data, no fakes needed.
 const SAM = { id: 1 };
@@ -103,6 +103,46 @@ describe('calculateBalances (F5.R1, F5.R5)', () => {
       { payerId: 1, amountCents: 10.5, shares: [{ personId: 1, shareCents: 10 }] },
     ];
     expect(() => calculateBalances([SAM], expenses)).toThrow(RangeError);
+  });
+});
+
+describe('calculateBalances with payments (F6.R7, F6.AC2)', () => {
+  const EXAMPLE_1_EXPENSES: BalanceExpense[] = [
+    equalExpense(1, 9000, [1, 2, 3]),
+    equalExpense(2, 3000, [1, 2, 3]),
+  ];
+
+  it('F6.AC2 gives Sam +1000, Alex -1000 and Jo 0 after Jo pays Sam 4000', () => {
+    const payments: BalancePayment[] = [{ payerId: 3, receiverId: 1, amountCents: 4000 }];
+    expect(calculateBalances(THREE_PEOPLE, EXAMPLE_1_EXPENSES, payments)).toEqual([
+      { personId: 1, balanceCents: 1000 },
+      { personId: 2, balanceCents: -1000 },
+      { personId: 3, balanceCents: 0 },
+    ]);
+  });
+
+  it('F6.AC2 keeps the total at exactly 0 after a payment', () => {
+    const payments: BalancePayment[] = [{ payerId: 3, receiverId: 1, amountCents: 4000 }];
+    expect(checkTotalIsZero(calculateBalances(THREE_PEOPLE, EXAMPLE_1_EXPENSES, payments))).toBe(true);
+  });
+
+  it('F6.R7 gives the same result as no payments when the payments argument is omitted', () => {
+    expect(calculateBalances(THREE_PEOPLE, EXAMPLE_1_EXPENSES)).toEqual(
+      calculateBalances(THREE_PEOPLE, EXAMPLE_1_EXPENSES, []),
+    );
+  });
+
+  it('F6.R7 ignores a payment whose payer or receiver is not on the trip', () => {
+    const payments: BalancePayment[] = [{ payerId: 99, receiverId: 1, amountCents: 500 }];
+    expect(calculateBalances([SAM, ALEX], [], payments)).toEqual([
+      { personId: 1, balanceCents: -500 },
+      { personId: 2, balanceCents: 0 },
+    ]);
+  });
+
+  it('F6.R7 throws for a payment amount that is not a whole number of cents', () => {
+    const payments: BalancePayment[] = [{ payerId: 3, receiverId: 1, amountCents: 40.5 }];
+    expect(() => calculateBalances(THREE_PEOPLE, EXAMPLE_1_EXPENSES, payments)).toThrow(RangeError);
   });
 });
 
