@@ -9,10 +9,10 @@ CREATE TABLE payments (
   receiver_id INTEGER NOT NULL REFERENCES people (id),
   -- Whole cents, always above zero (F6.R5).
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-  -- A payment is between two different people (F6.R5).
-  CHECK (payer_id <> receiver_id),
   -- UTC ISO 8601, supplied by the caller's clock. Listing order is created_at, then id (F6.R8).
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- A payment is between two different people (F6.R5).
+  CHECK (payer_id <> receiver_id)
 );
 
 -- Lists and lookups filter by trip (F6.R8, F6.R11).
