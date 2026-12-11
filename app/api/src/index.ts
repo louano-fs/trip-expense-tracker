@@ -29,6 +29,13 @@ import {
 import type { TripStore } from './trips/store.ts';
 import type { PersonStore } from './people/store.ts';
 import type { ExpenseStore } from './expenses/store.ts';
+import {
+  deletePaymentById,
+  findPaymentOnTrip,
+  insertPayment,
+  listPaymentsByTrip,
+} from './db/repositories/payments.ts';
+import type { PaymentStore } from './settle-up/store.ts';
 import { buildBlocklist, STARTER_BLOCKLIST } from './auth/blocklist.ts';
 import { hashPassword, verifyPassword } from './auth/password.ts';
 import { register } from './auth/register.ts';
@@ -157,6 +164,20 @@ try {
     transaction,
   };
 
+  // Payment store adapter: maps the payment repository onto the settle-up store (F6.R5, F6.R8, F6.R9, F6.R11).
+  // Every query joins to trips and filters by owner. The mark check and insert run in one transaction in the
+  // settle-up service (F6.R6).
+  const paymentStore: PaymentStore = {
+    insertPayment: (payment) => insertPayment(db, payment),
+    listPaymentsByTrip: (tripId, ownerId) =>
+      listPaymentsByTrip(db, tripId, ownerId).map((payment) => ({ ...payment })),
+    findPaymentOnTrip: (paymentId, tripId, ownerId) => {
+      const payment = findPaymentOnTrip(db, paymentId, tripId, ownerId);
+      return payment === undefined ? undefined : { ...payment };
+    },
+    deletePaymentById: (paymentId, tripId, ownerId) => deletePaymentById(db, paymentId, tripId, ownerId),
+  };
+
   const app = createApp({
     logger,
     auth: {
@@ -183,7 +204,13 @@ try {
     balances: {
       sessions,
       clock,
-      service: balanceRouteService({ tripStore, peopleStore: personStore, expenseStore, logger }),
+      service: balanceRouteService({
+        tripStore,
+        peopleStore: personStore,
+        expenseStore,
+        paymentStore,
+        logger,
+      }),
     },
   });
 
