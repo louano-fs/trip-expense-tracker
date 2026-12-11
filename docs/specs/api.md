@@ -193,6 +193,26 @@ Request: none.
 | 401 | Logged out (see above) | as above |
 | 404 | Trip or expense does not exist, the trip belongs to another user, or the expense is not on this trip; nothing changes | `{ "error": "Not found" }` (the same body in every case) |
 
+## Balances (F5)
+
+The balance endpoint needs a live session (F1.R10) and works on one trip the logged-in user owns (F5.R6). Balances are calculated from the trip's people and expenses on each read; nothing is stored (F5.R7). Amounts are whole cents (integers). Responses contain no `owner_id` and no data about other users (F5.R11, F5.AC11). There is no endpoint that writes balances.
+
+### Logged-out balance requests (F1.R10, F5.AC10)
+Called with no cookie or an expired session, the endpoint returns the same `401` as the trip endpoints (see "Logged-out trip requests" above). The 401 body never contains balance data.
+
+### GET /api/trips/:id/balances
+The balances of the trip, in the order people were added (F5.R5). `balanceCents` is negative when the person owes (F5.R2). `totalCents` is always `0` (F5.R4). `expenseCount` is the number of expenses on the trip (F5.AC8); it is `0` when there are none.
+
+Request: none.
+
+| Status | When | Body |
+|---|---|---|
+| 200 | Trip exists and the user owns it | `{ "balances": [{ "person": { "id": number, "name": string }, "balanceCents": number }], "totalCents": 0, "expenseCount": number }`; `balances` is an empty array when the trip has no people |
+| 401 | Logged out (see above) | as above |
+| 404 | Trip does not exist or belongs to another user | `{ "error": "Not found" }` (the same body in every case) |
+
+A balance total that is not zero is never returned; the request gets the generic `500` below and the error is logged with the trip ID and the total only (F5.R4).
+
 ## Errors
 
 Unexpected failures return `500` with `{ "error": "Something went wrong. Please try again." }`. The request body and cookies are never logged.

@@ -496,6 +496,89 @@ describe('F4 Expenses section delete', () => {
   });
 });
 
+// onChanged tells the trip page that the expenses changed, so the Balances section can refresh (F5.R8).
+describe('F5 Expenses section onChanged', () => {
+  const deleteExpenseMock = vi.mocked(deleteExpense);
+  const DINNER = expenseFixture({ id: 10, description: 'Dinner' });
+  const TAXI = expenseFixture({ id: 11, description: 'Taxi' });
+
+  beforeEach(() => {
+    listExpensesMock.mockReset();
+    addExpenseMock.mockReset();
+    deleteExpenseMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue(THREE_PEOPLE);
+    listExpensesMock.mockResolvedValue([DINNER, TAXI]);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  async function fillAndSubmitAdd(user: ReturnType<typeof userEvent.setup>) {
+    await openForm(user);
+    await user.type(descriptionField(), 'Dinner');
+    await user.type(amountField(), '10');
+    await user.selectOptions(payerField(), '1');
+    await user.click(screen.getByRole('button', { name: 'Add expense' }));
+  }
+
+  it('F5.R8 F5.AC7 calls onChanged once after a successful add', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    addExpenseMock.mockResolvedValue({ ok: true, expense: expenseFixture({ id: 12, description: 'Dinner' }) });
+    render(<ExpensesSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await screen.findByText('Taxi');
+    await fillAndSubmitAdd(user);
+
+    await waitFor(() => expect(addExpenseMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('F5.R8 F5.AC7 does not call onChanged when the add is refused', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    addExpenseMock.mockResolvedValue({ ok: false, field: 'description', message: 'Enter a description.' });
+    render(<ExpensesSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await screen.findByText('Taxi');
+    await fillAndSubmitAdd(user);
+
+    await waitFor(() => expect(addExpenseMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Enter a description.')).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('F5.R8 F5.AC7 calls onChanged once after a successful delete', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    deleteExpenseMock.mockResolvedValue('deleted');
+    render(<ExpensesSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Dinner' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete expense' }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(deleteExpenseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('F5.R8 F5.AC7 does not call onChanged when the delete fails', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    deleteExpenseMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ExpensesSection tripId={TRIP_ID} onChanged={onChanged} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Dinner' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete expense' }));
+
+    expect(await within(dialog).findByText("Couldn't delete the expense. Please try again.")).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
 // The People section changes the people through peopleVersion. Only the people list reloads (F4.R5, F4.R8).
 describe('F4 Expenses section follows the people list', () => {
   beforeEach(() => {
