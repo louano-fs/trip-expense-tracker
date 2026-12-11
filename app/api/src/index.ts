@@ -47,6 +47,7 @@ import { tripRouteService } from './http/routes/trips.ts';
 import { peopleRouteService } from './http/routes/people.ts';
 import { expenseRouteService } from './http/routes/expenses.ts';
 import { balanceRouteService } from './http/routes/balances.ts';
+import { settleUpRouteService } from './http/routes/settle-up.ts';
 
 const logger = createLogger();
 
@@ -209,6 +210,19 @@ try {
         peopleStore: personStore,
         expenseStore,
         paymentStore,
+        logger,
+      }),
+    },
+    settleUp: {
+      sessions,
+      clock,
+      service: settleUpRouteService({
+        tripStore,
+        peopleStore: personStore,
+        expenseStore,
+        paymentStore,
+        clock,
+        transaction,
         logger,
       }),
     },

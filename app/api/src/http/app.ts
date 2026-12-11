@@ -12,6 +12,7 @@ import {
 import { peopleRouter, type PeopleRouteDeps } from './routes/people.ts';
 import { expensesRouter, type ExpenseRouteDeps } from './routes/expenses.ts';
 import { balancesRouter, type BalanceRouteDeps } from './routes/balances.ts';
+import { settleUpRouter, type SettleUpRouteDeps } from './routes/settle-up.ts';
 
 export interface AppDeps {
   auth: AuthRouteDeps;
@@ -23,6 +24,8 @@ export interface AppDeps {
   expenses: ExpenseRouteDeps;
   /** The session store, clock and balance service for the balance route (F5.R6). */
   balances: BalanceRouteDeps;
+  /** The session store, clock and settle-up service for the settle-up routes (F6.R11). */
+  settleUp: SettleUpRouteDeps;
   logger: ErrorLogger;
 }
 
@@ -45,6 +48,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(expensesRouter(deps.expenses));
   // Balance route: runs the login gate before any balance data is read (F5.AC10).
   app.use(balancesRouter(deps.balances));
+  // Settle-up routes: each runs the login gate before any settle-up data is read (F6.AC11).
+  app.use(settleUpRouter(deps.settleUp));
 
   // Must come last so it catches errors from every route above (project rules: no swallowed errors).
   app.use(createErrorHandler(deps.logger));
