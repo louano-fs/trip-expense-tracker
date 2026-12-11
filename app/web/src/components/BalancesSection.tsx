@@ -25,20 +25,29 @@ export interface BalancesSectionProps {
   onSessionEnded?: () => void;
   /** Called when a request gets 404 for the trip: the trip is gone, so the parent shows the not-found state. */
   onTripGone?: () => void;
+  /** Changes when an expense is added or deleted. A change reloads the balances (F5.R8). */
+  refreshKey?: number;
 }
 
-// Balances section of the trip page (F5.R2, F5.R4, F5.R5, F5.R10). One row per person, in the order
+// Balances section of the trip page (F5.R2, F5.R4, F5.R5, F5.R8, F5.R10). One row per person, in the order
 // the server returns them (the order people were added). The total line always reads 0.00 (F5.R4).
 // With no people there are no rows and no total, only the message and a link to People (F5.AC9).
 // With people but no expenses, a note under the heading says so (F5.AC8).
-export function BalancesSection({ tripId, onSessionEnded, onTripGone }: BalancesSectionProps) {
+export function BalancesSection({ tripId, onSessionEnded, onTripGone, refreshKey = 0 }: BalancesSectionProps) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<HTMLButtonElement>(null);
+  // The trip, retry and refresh values of the last effect run, to tell a refresh from a first load or retry.
+  const lastRun = useRef({ tripId, attempt, refreshKey });
 
   useEffect(() => {
     let active = true;
-    setState({ kind: 'loading' });
+    const prev = lastRun.current;
+    const isRefresh = prev.tripId === tripId && prev.attempt === attempt && prev.refreshKey !== refreshKey;
+    lastRun.current = { tripId, attempt, refreshKey };
+    // F5 States & errors: a refresh keeps the current rows on screen until the new balances arrive.
+    // Only a first load, a trip change or "Try again" shows the loading text.
+    setState((current) => (isRefresh && current.kind === 'loaded' ? current : { kind: 'loading' }));
     Promise.all([getBalances(tripId), listPeople(tripId)])
       .then(([balances, people]) => {
         if (!active) return;
@@ -70,7 +79,7 @@ export function BalancesSection({ tripId, onSessionEnded, onTripGone }: Balances
     return () => {
       active = false;
     };
-  }, [tripId, attempt]);
+  }, [tripId, attempt, refreshKey]);
 
   // After a failed load, focus stays on "Try again" so keyboard users can retry.
   useEffect(() => {

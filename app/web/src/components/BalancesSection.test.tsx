@@ -155,3 +155,60 @@ describe('F5 Balances section', () => {
     expect(screen.getByRole('heading', { name: 'Balances' })).toBeTruthy();
   });
 });
+
+// The trip page passes refreshKey up when an expense changes, so the balances reload (F5.R8).
+describe('F5 Balances section refresh', () => {
+  const AFTER_EXPENSE: BalancesResponse = {
+    balances: [
+      { person: { id: SAM.id, name: SAM.name }, balanceCents: 1000 },
+      { person: { id: ALEX.id, name: ALEX.name }, balanceCents: -1000 },
+    ],
+    totalCents: 0,
+    expenseCount: 1,
+  };
+
+  beforeEach(() => {
+    getBalancesMock.mockReset();
+    listPeopleMock.mockReset();
+    listPeopleMock.mockResolvedValue([SAM, ALEX, JO]);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('F5.R8 F5.AC7 changing refreshKey calls getBalances again and shows the new values', async () => {
+    getBalancesMock.mockResolvedValueOnce(EXAMPLE_1).mockResolvedValueOnce(AFTER_EXPENSE);
+    const { rerender } = render(<BalancesSection tripId={TRIP_ID} refreshKey={0} />);
+
+    await screen.findByText('is owed 50.00');
+    rerender(<BalancesSection tripId={TRIP_ID} refreshKey={1} />);
+
+    expect(await screen.findByText('is owed 10.00')).toBeTruthy();
+    expect(screen.queryByText('is owed 50.00')).toBeNull();
+    expect(getBalancesMock).toHaveBeenCalledTimes(2);
+    expect(getBalancesMock).toHaveBeenLastCalledWith(TRIP_ID);
+  });
+
+  it('F5.R8 F5.AC7 during a refresh the current rows stay on screen and the loading text is not shown', async () => {
+    getBalancesMock.mockResolvedValueOnce(EXAMPLE_1).mockReturnValueOnce(new Promise(() => {}));
+    const { rerender } = render(<BalancesSection tripId={TRIP_ID} refreshKey={0} />);
+
+    await screen.findByText('is owed 50.00');
+    rerender(<BalancesSection tripId={TRIP_ID} refreshKey={1} />);
+
+    expect(getBalancesMock).toHaveBeenCalledTimes(2);
+    expect(rowTexts()).toEqual(['Sam is owed 50.00', 'Alex owes 10.00', 'Jo owes 40.00']);
+    expect(screen.queryByText('Loading balances…')).toBeNull();
+  });
+
+  it('F5.R8 F5.AC7 rendering again with the same refreshKey does not call getBalances again', async () => {
+    getBalancesMock.mockResolvedValue(EXAMPLE_1);
+    const { rerender } = render(<BalancesSection tripId={TRIP_ID} refreshKey={3} />);
+
+    await screen.findByText('is owed 50.00');
+    rerender(<BalancesSection tripId={TRIP_ID} refreshKey={3} />);
+
+    expect(getBalancesMock).toHaveBeenCalledTimes(1);
+  });
+});
