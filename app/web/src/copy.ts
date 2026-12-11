@@ -102,6 +102,22 @@ export const copy = {
   balanceOwes: (amount: string) => `owes ${amount}`,
   balanceSettled: 'Settled up',
   balanceTotal: 'Total',
+  // Added in F6.T6 for the Settle up section (new copy, for review).
+  // Wording from docs/specs/features/F6-settle-up.md "States & errors" and F6.R12. goToPeople is reused from F4.
+  settleUpHeading: 'Settle up',
+  settleUpLoading: 'Loading settle-up…',
+  settleUpLoadFailed: "Couldn't load settle-up.",
+  settleUpEveryoneSettled: 'Everyone is settled up.',
+  settleUpNoPeople: 'Add people to this trip before you can settle up.',
+  markPaid: 'Mark as paid',
+  // Accessible name of the Mark as paid button on a row, for example "Mark as paid: Jo pays Sam 40.00".
+  markPaidLabel: (row: string) => `Mark as paid: ${row}`,
+  markPaidSuggestionChanged: 'The suggestions changed. Check the list and try again.',
+  markPaidPersonGone: 'One of these people is no longer on this trip. Check the list and try again.',
+  // Notice after a mark is saved, for example "Jo paid Sam 40.00.".
+  markPaidNotice: (payer: string, receiver: string, amount: string) => `${payer} paid ${receiver} ${amount}.`,
+  // Suggested row text, for example "Jo pays Sam 40.00".
+  suggestionRow: (payer: string, receiver: string, amount: string) => `${payer} pays ${receiver} ${amount}`,
 } as const;
 
 // Builds the throttle message. The wait is rounded up, as the spec requires:
